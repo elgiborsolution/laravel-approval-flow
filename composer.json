@@ -1,0 +1,48 @@
+{
+    "name": "e-solution/laravel-approval-flow",
+    "description": "Enterprise-grade, database-driven approval workflow engine for Laravel",
+    "keywords": [
+        "laravel",
+        "approval",
+        "workflow",
+        "enterprise",
+        "multi-tenant"
+    ],
+    "license": "MIT",
+    "type": "library",
+    "require": {
+        "php": "^8.3",
+        "illuminate/contracts": "^11.0|^12.0",
+        "illuminate/database": "^11.0|^12.0",
+        "illuminate/support": "^11.0|^12.0",
+        "ramsey/uuid": "^4.7"
+    },
+    "require-dev": {
+        "larastan/larastan": "^2.9",
+        "laravel/pint": "^1.25",
+        "orchestra/testbench": "^9.0|^10.0",
+        "phpunit/phpunit": "^10.0|^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ESolution\\ApprovalFlow\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "ESolution\\ApprovalFlow\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "ESolution\\ApprovalFlow\\ApprovalFlowServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

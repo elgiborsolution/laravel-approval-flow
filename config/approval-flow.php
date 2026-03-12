@@ -1,0 +1,261 @@
+<?php
+
+use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
+use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
+use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
+use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
+
+return [
+    /*
+    |--------------------------------------------------------------------------
+    | Default Approval Mode
+    |--------------------------------------------------------------------------
+    |
+    | The default behavior when no setting is found in the database.
+    | Options: 'none', 'regular', 'instant'
+    |
+    */
+    'default_mode' => 'none',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Table Prefix
+    |--------------------------------------------------------------------------
+    |
+    | Prefix for all approval-related database tables.
+    |
+    */
+    'table_prefix' => 'approval_',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Default Status Field
+    |--------------------------------------------------------------------------
+    |
+    | The column name on the approvable model used to store approval status.
+    |
+    */
+    'default_status_field' => 'status_txt',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Adapter Drivers
+    |--------------------------------------------------------------------------
+    |
+    | These classes handle project-specific integrations. Override them to
+    | customize how the package interacts with your application.
+    |
+    */
+    'state_driver' => EloquentStateDriver::class,
+    'identity_resolver' => null, // auto-detect from auth guard
+    'tenant_resolver' => SharedDbTenantResolver::class,
+    'audit_anchor' => NullAuditAnchor::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Service-Level Authorization
+    |--------------------------------------------------------------------------
+    |
+    | When true (default), domain services enforce actor authorization before
+    | approve/reject/cancel/delegate/read operations — even when called
+    | directly from code (not just via HTTP controllers).
+    |
+    | Set to false for system-level jobs/commands that run without user context.
+    |
+    */
+    'enforce_service_auth' => true,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Read Access Level
+    |--------------------------------------------------------------------------
+    |
+    | Controls who can read approval instance status and history.
+    |
+    | 'tenant' — any user within the same tenant can read any
+    |   instance in that tenant. Suitable for simple deployments.
+    |
+    | 'actor' (default) — enterprise least-privilege: only the submitter,
+    |   approvers (past or current), and admin actor types can read an
+    |   instance. Recommended for SaaS and compliance-heavy environments.
+    |
+    */
+    'read_access_level' => 'actor',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Read Access Admin Actor Types
+    |--------------------------------------------------------------------------
+    |
+    | When 'read_access_level' is 'actor', these actor types bypass the
+    | actor-participation check and can read any instance within their tenant.
+    |
+    | Example: ['admin', 'superadmin', 'auditor']
+    |
+    */
+    'read_access_admin_types' => [],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Instant Approval Authentication
+    |--------------------------------------------------------------------------
+    |
+    | Configuration for the instant approval flow where approvers must
+    | re-authenticate in real-time.
+    |
+    */
+    'auth_verifier' => PasswordReauthVerifier::class,
+    'challenge_ttl_seconds' => 300,     // 5 minutes
+    'challenge_max_attempts' => 3,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Approver Resolvers (Keyed Registry)
+    |--------------------------------------------------------------------------
+    |
+    | Each workflow step references a resolver_key to determine how approvers
+    | are resolved. Register your resolvers here.
+    |
+    */
+    'approver_resolvers' => [
+        'role' => \ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver::class,
+        // 'permission' => PermissionApproverResolver::class,
+        // 'user'       => UserApproverResolver::class,
+        // 'dynamic'    => DynamicApproverResolver::class,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | SLA Actions (Allowlisted)
+    |--------------------------------------------------------------------------
+    |
+    | Only these action keys are allowed in SLA rules. Each maps to a class
+    | implementing the SlaAction contract.
+    |
+    */
+    'sla_actions' => [
+        // 'send_reminder' => SendReminderAction::class,
+        // 'auto_approve'  => AutoApproveAction::class,
+        // 'escalate'      => EscalateAction::class,
+        // 'block_process' => BlockProcessAction::class,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | SLA Action Parameter Schemas
+    |--------------------------------------------------------------------------
+    |
+    | Validation rules for SLA action parameters. Keys must match sla_actions.
+    |
+    */
+    'sla_action_schemas' => [
+        'send_reminder' => ['max_count' => 'required|integer'],
+        'block_process' => ['block_module' => 'required|string', 'block_reason' => 'required|string'],
+        'escalate' => ['escalate_to_resolver_key' => 'required|string', 'escalate_to_params' => 'required|json'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Outbox Configuration
+    |--------------------------------------------------------------------------
+    |
+    | Controls the outbox pattern for guaranteed notification/event delivery.
+    | Uses SKIP LOCKED + lease-based claiming for at-least-once delivery.
+    |
+    */
+    'outbox' => [
+        'enabled' => true,
+        'max_attempts' => 3,
+        'retry_delay_seconds' => 60,
+        'lease_seconds' => 300, // 5 minutes
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Metrics Configuration
+    |--------------------------------------------------------------------------
+    */
+    'metrics' => [
+        'enabled' => true,
+        'snapshot_interval' => 'hourly', // 'hourly', 'daily'
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Data Retention
+    |--------------------------------------------------------------------------
+    |
+    | How long to keep approval data. instances_days MUST be >= logs_days
+    | to preserve FK integrity (skeleton rows are kept, PII is purged).
+    |
+    */
+    'retention' => [
+        'logs_days' => 365,
+        'instances_days' => 365,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Audit Configuration
+    |--------------------------------------------------------------------------
+    */
+    'audit_hash_algo' => 'sha256',
+    'audit_anchor_interval' => 'daily',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Null-Safe Sentinel Values
+    |--------------------------------------------------------------------------
+    |
+    | Used in generated columns for MySQL-compatible null-safe uniqueness.
+    | These are resolved at migration time and baked into the DB schema.
+    |
+    | IMPORTANT: Changing these after migration requires a new migration.
+    | Format: must match /^__[A-Z]+__$/ to avoid collision with real values.
+    |
+    */
+    'sentinel_tenant' => '__SYSTEM__',
+    'sentinel_module' => '__GLOBAL__',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Route Configuration
+    |--------------------------------------------------------------------------
+    |
+    | Configure middleware stacks and tenant enforcement for package routes.
+    |
+    | By default, EnsureAuthenticated middleware is auto-appended to both
+    | API and admin routes (via 'require_identity'), which rejects anonymous
+    | requests. For full production security, also add your auth guard:
+    |
+    |   'api_middleware'   => ['api', 'auth:sanctum'],
+    |   'admin_middleware' => ['api', 'auth:sanctum', 'role:admin'],
+    |
+    | For SaaS multi-tenant deployments, enable api_require_tenant to ensure
+    | all submissions carry tenant context (prevents null-tenant instances):
+    |
+    |   'api_require_tenant' => true,
+    |
+    */
+    'routes' => [
+        'enabled' => true,
+
+        // Middleware for public approval API (/api/approval/*)
+        'api_middleware' => ['api'],
+
+        // Middleware for admin API (/api/approval-admin/*)
+        'admin_middleware' => ['api'],
+
+        // Require X-Tenant header on admin routes (prevents unscoped queries)
+        'admin_require_tenant' => true,
+
+        // Require X-Tenant header on public API routes (SaaS hardening)
+        // When true, submit/check/approve/etc. all require tenant context.
+        // Set to false only for single-tenant or system-level use cases.
+        'api_require_tenant' => true,
+
+        // Require authenticated identity on all routes (defense-in-depth)
+        // Rejects requests when IdentityResolver returns system/system
+        'require_identity' => true,
+    ],
+];
