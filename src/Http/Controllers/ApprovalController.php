@@ -52,6 +52,10 @@ class ApprovalController extends Controller
     /**
      * POST /api/approval/submit
      * Start a new approval workflow.
+     *
+     * The workflow is resolved server-side (rules for module/action/data, else the
+     * module default). Client-supplied workflow_id / rule_id are ignored so a
+     * requester cannot pick a weaker workflow.
      */
     public function submit(Request $request): JsonResponse
     {
@@ -59,19 +63,35 @@ class ApprovalController extends Controller
             'module' => 'required|string',
             'approvable_type' => 'required|string',
             'approvable_id' => 'required|string',
-            'workflow_id' => 'nullable|uuid',
-            'rule_id' => 'nullable|uuid',
+            'action' => 'nullable|string',
+            'data' => 'nullable|array',
+            'detail_data' => 'nullable|array',
             'metadata' => 'nullable|array',
         ]);
 
         $tenantId = $this->identityResolver?->getTenantId();
 
+        $workflowId = $ruleId = null;
+        if ($request->filled('action')) {
+            $check = $this->workflowEngine->checkApprovalRequired(
+                module: $request->input('module'),
+                action: $request->input('action'),
+                data: $request->input('data', []),
+                detailData: $request->input('detail_data', []),
+                tenantId: $tenantId,
+            );
+            if ($check['required'] ?? false) {
+                $workflowId = $check['workflow_id'];
+                $ruleId = $check['rule_id'];
+            }
+        }
+
         $instance = $this->workflowEngine->submit(
             module: $request->input('module'),
             approvableType: $request->input('approvable_type'),
             approvableId: $request->input('approvable_id'),
-            workflowId: $request->input('workflow_id'),
-            ruleId: $request->input('rule_id'),
+            workflowId: $workflowId,
+            ruleId: $ruleId,
             metadata: $request->input('metadata', []),
             tenantId: $tenantId,
         );

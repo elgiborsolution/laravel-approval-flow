@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
+
+## [Unreleased] - suggested 1.0.0
+
+### Security
+- Instant approval requires `Approval.Requests.InstantApprove` or approver authority on every remaining step, and updates the host model status.
+- `POST /api/approval/submit` resolves the workflow server-side; `WorkflowEngine::submit()` validates a supplied workflow/rule against tenant, status and module.
+- Self-approval blocked by default (`allow_self_approval`): no task for the requester, no acting on own request, no delegation to the requester.
+- Routes default to `['api', 'auth:api']`; admin routes require `Approval.*` permissions; admin tenant comes from the `IdentityResolver`, not `X-Tenant`.
+- Admin audit verification is scoped to the caller's tenant; null-tenant admin queries no longer list every tenant's rows.
+
+### Fixed
+- Approve/reject lock the request row first and count step completion inside the lock (no lost concurrent approvals).
+- Pending sibling tasks are expired when an `any` step completes or a task is rejected; tasks from a left step/earlier round can no longer be acted on.
+- Reject to a specific step only accepts steps of the same workflow.
+- Default-workflow lookup no longer matches other tenants' rules when the tenant is null.
+
+### Changed
+- Requires Laravel 12 or 13 (Laravel 11 dropped). `composer test` script, GitHub Actions CI. `composer.lock` no longer committed. `larastan` dev dependency removed (it was not configured or run and blocked Laravel 12/13).

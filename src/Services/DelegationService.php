@@ -2,9 +2,12 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalDelegation;
+use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class DelegationService
 {
@@ -26,12 +29,20 @@ class DelegationService
         $this->authorizationService->authorizeTaskAction($taskId);
 
         return DB::transaction(function () use ($taskId, $delegateType, $delegateId, $comment) {
+            // Same lock order as WorkflowEngine (instance, then task)
+            $instanceId = ApprovalTask::where('id', $taskId)->value('instance_id');
+            $instance = ApprovalInstance::where('id', $instanceId)->lockForUpdate()->firstOrFail();
+
             $task = ApprovalTask::where('id', $taskId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             if ($task->state !== 'pending') {
                 throw new \RuntimeException("Task {$taskId} is not pending");
+            }
+
+            if ($this->authorizationService->isSelfApproval($instance, $delegateType, $delegateId)) {
+                throw new UnauthorizedActionException('A task cannot be delegated to the requester of the approval.');
             }
 
             // Verify the step allows delegation
@@ -55,7 +66,7 @@ class DelegationService
 
             // Create a new pending task for the delegate
             $newTask = $task->replicate();
-            $newTask->id = \Illuminate\Support\Str::uuid()->toString();
+            $newTask->id = Str::uuid()->toString();
             $newTask->state = 'pending';
             $newTask->acted_at = null;
             $newTask->comment = null;
@@ -102,7 +113,7 @@ class DelegationService
         ?string $tenantId = null,
     ): ApprovalDelegation {
         return ApprovalDelegation::create([
-            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'tenant_id' => $tenantId,
             'delegator_type' => $delegatorType,
             'delegator_id' => $delegatorId,

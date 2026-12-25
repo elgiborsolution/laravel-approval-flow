@@ -3,6 +3,7 @@
 namespace ESolution\ApprovalFlow\Http\Middleware;
 
 use Closure;
+use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -16,20 +17,19 @@ use Symfony\Component\HttpFoundation\Response;
  * Without this middleware, tenant-scoped queries silently degrade to
  * system-level (null tenant_id), creating data isolation gaps in SaaS.
  *
- * Tenant is resolved from the X-Tenant header. In production,
- * the IdentityResolver validates header against the authenticated user's
- * actual tenant membership, preventing header spoofing.
+ * Tenant is resolved by the IdentityResolver (from the authenticated user),
+ * never from a raw X-Tenant header.
  */
 class RequireTenant
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = app(IdentityResolver::class)->getTenantId();
 
         if (empty($tenantId)) {
             return response()->json([
                 'error' => 'Tenant context required',
-                'message' => 'This endpoint requires tenant context. Include a valid X-Tenant header.',
+                'message' => 'This endpoint requires a tenant, and none could be resolved for the authenticated user.',
             ], 403);
         }
 

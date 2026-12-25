@@ -2,6 +2,9 @@
 
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
+use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
+use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
@@ -11,6 +14,8 @@ use ESolution\ApprovalFlow\Services\MetricsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ApprovalAdminController extends Controller
 {
@@ -18,14 +23,29 @@ class ApprovalAdminController extends Controller
         protected ConfigResolver $configResolver,
         protected AuditService $auditService,
         protected MetricsService $metricsService,
+        protected IdentityResolver $identityResolver,
     ) {}
+
+    /** Tenant of the authenticated user — never the raw X-Tenant header. */
+    protected function tenantId(): ?string
+    {
+        return $this->identityResolver->getTenantId();
+    }
+
+    /** Scope a query to the caller's tenant (null tenant = system rows only). */
+    protected function scopeTenant($query)
+    {
+        $tenantId = $this->tenantId();
+
+        return $tenantId === null ? $query->whereNull('tenant_id') : $query->where('tenant_id', $tenantId);
+    }
 
     /**
      * GET /api/approval-admin/settings
      */
     public function listSettings(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = $this->tenantId();
 
         return response()->json([
             'data' => [
@@ -45,7 +65,7 @@ class ApprovalAdminController extends Controller
             'module' => 'nullable|string',
         ]);
 
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = $this->tenantId();
 
         $this->configResolver->set(
             key: $request->input('key'),
@@ -62,10 +82,8 @@ class ApprovalAdminController extends Controller
      */
     public function listWorkflows(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
-
         $workflows = ApprovalWorkflow::query()
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->tap(fn ($q) => $this->scopeTenant($q))
             ->with('steps')
             ->orderByDesc('created_at')
             ->paginate(20);
@@ -75,10 +93,8 @@ class ApprovalAdminController extends Controller
 
     public function showWorkflow(Request $request, string $id): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
-
         $workflow = ApprovalWorkflow::with('steps.slaRules')
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->tap(fn ($q) => $this->scopeTenant($q))
             ->findOrFail($id);
 
         return response()->json(['data' => $workflow]);
@@ -100,10 +116,10 @@ class ApprovalAdminController extends Controller
             'steps.*.can_delegate' => 'nullable|boolean',
         ]);
 
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = $this->tenantId();
 
         $workflow = ApprovalWorkflow::create([
-            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'tenant_id' => $tenantId,
             'slug' => $request->input('slug'),
             'name' => $request->input('name'),
@@ -115,7 +131,7 @@ class ApprovalAdminController extends Controller
 
         foreach ($request->input('steps') as $order => $stepData) {
             ApprovalWorkflowStep::create([
-                'id' => \Illuminate\Support\Str::uuid()->toString(),
+                'id' => Str::uuid()->toString(),
                 'workflow_id' => $workflow->id,
                 'order' => $order + 1,
                 'name' => $stepData['name'],
@@ -135,17 +151,15 @@ class ApprovalAdminController extends Controller
      */
     public function publishWorkflow(Request $request, string $id): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
-
         $workflow = ApprovalWorkflow::query()
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->tap(fn ($q) => $this->scopeTenant($q))
             ->findOrFail($id);
 
         if ($workflow->status !== 'draft') {
             return response()->json(['error' => 'Only draft workflows can be published'], 422);
         }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($workflow) {
+        DB::transaction(function () use ($workflow) {
             // Retire the currently active version
             ApprovalWorkflow::where('tenant_key', $workflow->tenant_key)
                 ->where('slug', $workflow->slug)
@@ -165,10 +179,8 @@ class ApprovalAdminController extends Controller
      */
     public function listRules(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
-
         $rules = ApprovalRule::query()
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->tap(fn ($q) => $this->scopeTenant($q))
             ->with('workflow')
             ->orderByDesc('created_at')
             ->paginate(20);
@@ -178,7 +190,7 @@ class ApprovalAdminController extends Controller
 
     public function createRule(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = $this->tenantId();
 
         $request->validate([
             'module' => 'required|string',
@@ -202,7 +214,7 @@ class ApprovalAdminController extends Controller
         }
 
         $rule = ApprovalRule::create([
-            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'tenant_id' => $tenantId,
             'module' => $request->input('module'),
             'slug' => $request->input('slug'),
@@ -222,7 +234,7 @@ class ApprovalAdminController extends Controller
      */
     public function metrics(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
+        $tenantId = $this->tenantId();
         $module = $request->input('module');
         $limit = (int) $request->input('limit', 24);
 
@@ -239,6 +251,8 @@ class ApprovalAdminController extends Controller
     {
         $request->validate(['instance_id' => 'required|uuid']);
 
+        $this->scopeTenant(ApprovalInstance::query())->findOrFail($request->input('instance_id'));
+
         $result = $this->auditService->verifyChain($request->input('instance_id'));
 
         return response()->json(['data' => $result]);
@@ -249,10 +263,8 @@ class ApprovalAdminController extends Controller
      */
     public function listCheckpoints(Request $request): JsonResponse
     {
-        $tenantId = $request->header('X-Tenant');
-
-        $checkpoints = \ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint::query()
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+        $checkpoints = ApprovalAuditCheckpoint::query()
+            ->tap(fn ($q) => $this->scopeTenant($q))
             ->orderByDesc('created_at')
             ->paginate(20);
 

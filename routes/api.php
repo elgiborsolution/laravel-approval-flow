@@ -15,10 +15,10 @@ use Illuminate\Support\Facades\Route;
 | middleware by default, which rejects requests without a resolved identity.
 |
 | Middleware stack is configurable via approval-flow.routes.api_middleware.
-| Host app should add auth middleware, e.g. ['api', 'auth:sanctum']
+| Default: ['api', 'auth:api'].
 |
 */
-$apiMiddleware = config('approval-flow.routes.api_middleware', ['api']);
+$apiMiddleware = config('approval-flow.routes.api_middleware', ['api', 'auth:api']);
 
 // Append EnsureAuthenticated unless explicitly disabled
 if (config('approval-flow.routes.require_identity', true)) {
@@ -54,15 +54,11 @@ Route::prefix('api/approval')->middleware($apiMiddleware)->group(function () {
 | Approval Flow Admin API Routes
 |--------------------------------------------------------------------------
 |
-| Protected by:
-| 1. EnsureAuthenticated — rejects unauthenticated requests
-| 2. RequireTenant — rejects requests without X-Tenant header
-|
-| Host app SHOULD add auth + authorization middleware:
-|   'admin_middleware' => ['api', 'auth:sanctum', 'role:admin']
+| Protected by auth (admin_middleware), EnsureAuthenticated, RequireTenant
+| and a per-route permission (approval-flow.permissions, via `can:`).
 |
 */
-$adminMiddleware = config('approval-flow.routes.admin_middleware', ['api']);
+$adminMiddleware = config('approval-flow.routes.admin_middleware', ['api', 'auth:api']);
 
 // Append package-level guards unless explicitly disabled
 if (config('approval-flow.routes.require_identity', true)) {
@@ -72,23 +68,25 @@ if (config('approval-flow.routes.admin_require_tenant', true)) {
     $adminMiddleware[] = RequireTenant::class;
 }
 
-Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(function () {
+$can = fn (string $key) => 'can:'.config("approval-flow.permissions.{$key}");
+
+Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(function () use ($can) {
     // Settings
-    Route::get('/settings', [ApprovalAdminController::class, 'listSettings']);
-    Route::put('/settings', [ApprovalAdminController::class, 'updateSettings']);
+    Route::get('/settings', [ApprovalAdminController::class, 'listSettings'])->middleware($can('settings_view'));
+    Route::put('/settings', [ApprovalAdminController::class, 'updateSettings'])->middleware($can('settings_edit'));
 
     // Workflows
-    Route::get('/workflows', [ApprovalAdminController::class, 'listWorkflows']);
-    Route::post('/workflows', [ApprovalAdminController::class, 'createWorkflow']);
-    Route::get('/workflows/{id}', [ApprovalAdminController::class, 'showWorkflow']);
-    Route::post('/workflows/{id}/publish', [ApprovalAdminController::class, 'publishWorkflow']);
+    Route::get('/workflows', [ApprovalAdminController::class, 'listWorkflows'])->middleware($can('workflows_view'));
+    Route::post('/workflows', [ApprovalAdminController::class, 'createWorkflow'])->middleware($can('workflows_create'));
+    Route::get('/workflows/{id}', [ApprovalAdminController::class, 'showWorkflow'])->middleware($can('workflows_view'));
+    Route::post('/workflows/{id}/publish', [ApprovalAdminController::class, 'publishWorkflow'])->middleware($can('workflows_publish'));
 
     // Rules
-    Route::get('/rules', [ApprovalAdminController::class, 'listRules']);
-    Route::post('/rules', [ApprovalAdminController::class, 'createRule']);
+    Route::get('/rules', [ApprovalAdminController::class, 'listRules'])->middleware($can('rules_view'));
+    Route::post('/rules', [ApprovalAdminController::class, 'createRule'])->middleware($can('rules_create'));
 
     // Metrics & Audit
-    Route::get('/metrics', [ApprovalAdminController::class, 'metrics']);
-    Route::get('/audit/verify', [ApprovalAdminController::class, 'verifyAudit']);
-    Route::get('/audit/checkpoints', [ApprovalAdminController::class, 'listCheckpoints']);
+    Route::get('/metrics', [ApprovalAdminController::class, 'metrics'])->middleware($can('metrics_view'));
+    Route::get('/audit/verify', [ApprovalAdminController::class, 'verifyAudit'])->middleware($can('audit_view'));
+    Route::get('/audit/checkpoints', [ApprovalAdminController::class, 'listCheckpoints'])->middleware($can('audit_view'));
 });

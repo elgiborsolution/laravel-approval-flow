@@ -3,6 +3,7 @@
 use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
 use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
 use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
+use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
 use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
 
 return [
@@ -97,6 +98,43 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Self-Approval
+    |--------------------------------------------------------------------------
+    |
+    | When false (default), the requester of an approval can never approve,
+    | reject or instant-approve their own request, is skipped when tasks are
+    | assigned, and cannot be the target of a task delegation.
+    | Enforced together with 'enforce_service_auth'.
+    |
+    */
+    'allow_self_approval' => false,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Permissions (Module.Resource.Action)
+    |--------------------------------------------------------------------------
+    |
+    | Abilities checked with Laravel's Gate (route `can:` middleware and
+    | instant approval). Rename here if your app uses different names.
+    |
+    */
+    'permissions' => [
+        'settings_view' => 'Approval.Settings.View',
+        'settings_edit' => 'Approval.Settings.Edit',
+        'workflows_view' => 'Approval.Workflows.View',
+        'workflows_create' => 'Approval.Workflows.Create',
+        'workflows_publish' => 'Approval.Workflows.Publish',
+        'rules_view' => 'Approval.Rules.View',
+        'rules_create' => 'Approval.Rules.Create',
+        'metrics_view' => 'Approval.Metrics.View',
+        'audit_view' => 'Approval.AuditLogs.View',
+        // Lets a user instant-approve every remaining step of a request even
+        // when they are not an approver on each of those steps.
+        'instant_approve' => 'Approval.Requests.InstantApprove',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Instant Approval Authentication
     |--------------------------------------------------------------------------
     |
@@ -118,7 +156,7 @@ return [
     |
     */
     'approver_resolvers' => [
-        'role' => \ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver::class,
+        'role' => RoleBasedApproverResolver::class,
         // 'permission' => PermissionApproverResolver::class,
         // 'user'       => UserApproverResolver::class,
         // 'dynamic'    => DynamicApproverResolver::class,
@@ -224,12 +262,10 @@ return [
     |
     | Configure middleware stacks and tenant enforcement for package routes.
     |
-    | By default, EnsureAuthenticated middleware is auto-appended to both
-    | API and admin routes (via 'require_identity'), which rejects anonymous
-    | requests. For full production security, also add your auth guard:
-    |
-    |   'api_middleware'   => ['api', 'auth:sanctum'],
-    |   'admin_middleware' => ['api', 'auth:sanctum', 'role:admin'],
+    | Both stacks authenticate with the `api` guard by default. Use another
+    | guard if needed, e.g. ['api', 'auth:sanctum']. EnsureAuthenticated is
+    | also appended (via 'require_identity'). Every admin route additionally
+    | requires the permission listed under 'permissions'.
     |
     | For SaaS multi-tenant deployments, enable api_require_tenant to ensure
     | all submissions carry tenant context (prevents null-tenant instances):
@@ -241,15 +277,15 @@ return [
         'enabled' => true,
 
         // Middleware for public approval API (/api/approval/*)
-        'api_middleware' => ['api'],
+        'api_middleware' => ['api', 'auth:api'],
 
         // Middleware for admin API (/api/approval-admin/*)
-        'admin_middleware' => ['api'],
+        'admin_middleware' => ['api', 'auth:api'],
 
-        // Require X-Tenant header on admin routes (prevents unscoped queries)
+        // Require a tenant (resolved by the IdentityResolver from the authenticated user) on admin routes
         'admin_require_tenant' => true,
 
-        // Require X-Tenant header on public API routes (SaaS hardening)
+        // Require a resolved tenant on public API routes (SaaS hardening)
         // When true, submit/check/approve/etc. all require tenant context.
         // Set to false only for single-tenant or system-level use cases.
         'api_require_tenant' => true,
