@@ -30,9 +30,11 @@ if (config('approval-flow.routes.api_require_tenant', true)) {
     $apiMiddleware[] = RequireTenant::class;
 }
 
-Route::prefix('api/approval')->middleware($apiMiddleware)->group(function () {
+$can = fn (string $key) => array_filter(['can:'.config("approval-flow.permissions.{$key}")], fn ($m) => $m !== 'can:');
+
+Route::prefix('api/approval')->middleware($apiMiddleware)->group(function () use ($can) {
     Route::post('/check', [ApprovalController::class, 'check']);
-    Route::post('/submit', [ApprovalController::class, 'submit']);
+    Route::post('/submit', [ApprovalController::class, 'submit'])->middleware($can('requests_create'));
     Route::get('/pending', [ApprovalController::class, 'pending']);
 
     Route::prefix('/{instanceId}')->group(function () {
@@ -67,8 +69,6 @@ if (config('approval-flow.routes.require_identity', true)) {
 if (config('approval-flow.routes.admin_require_tenant', true)) {
     $adminMiddleware[] = RequireTenant::class;
 }
-
-$can = fn (string $key) => 'can:'.config("approval-flow.permissions.{$key}");
 
 Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(function () use ($can) {
     // Settings

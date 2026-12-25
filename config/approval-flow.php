@@ -48,7 +48,9 @@ return [
     |
     */
     'state_driver' => EloquentStateDriver::class,
-    'identity_resolver' => null, // auto-detect from auth guard
+    // REQUIRED for the HTTP routes: null binds NullIdentityResolver and every
+    // request is rejected (401). Use SharedDbTenantResolver or your own.
+    'identity_resolver' => null,
     'tenant_resolver' => SharedDbTenantResolver::class,
     'audit_anchor' => NullAuditAnchor::class,
 
@@ -109,6 +111,11 @@ return [
     */
     'allow_self_approval' => false,
 
+    // Assigned when the requester is the only approver of a step (e.g.
+    // ['type' => 'user', 'id' => '1']). When null, the request stays pending
+    // with no task and an 'approval.needs_attention' event is queued.
+    'fallback_approver' => null,
+
     /*
     |--------------------------------------------------------------------------
     | Approvable Types
@@ -134,6 +141,8 @@ return [
     |
     */
     'permissions' => [
+        // Submit a request (POST /api/approval/submit). Set to null to allow any authenticated user.
+        'requests_create' => 'Approval.Requests.Create',
         'settings_view' => 'Approval.Settings.View',
         'settings_edit' => 'Approval.Settings.Edit',
         'workflows_view' => 'Approval.Workflows.View',

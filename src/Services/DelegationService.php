@@ -6,6 +6,7 @@ use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalDelegation;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -44,6 +45,20 @@ class DelegationService
             if ($this->authorizationService->isSelfApproval($instance, $delegateType, $delegateId)) {
                 throw new UnauthorizedActionException('A task cannot be delegated to the requester of the approval.');
             }
+
+            // One person must not hold two tasks of the same step (would satisfy an "all" step twice)
+            $alreadyInStep = ApprovalTask::where('instance_id', $instance->id)
+                ->where('step_id', $task->step_id)
+                ->where('state', '!=', 'expired')
+                ->where(fn ($q) => $q
+                    ->where(fn ($q) => $q->where('assignee_type', $delegateType)->where('assignee_id', $delegateId))
+                    ->orWhere(fn ($q) => $q->where('original_assignee_type', $delegateType)->where('original_assignee_id', $delegateId)))
+                ->exists();
+            if ($alreadyInStep) {
+                throw new UnauthorizedActionException('The delegate already has a task in this step.', 422);
+            }
+
+            $this->assertDelegateInTenant($delegateType, $delegateId, $instance->tenant_id);
 
             // Verify the step allows delegation
             $step = $task->step;
@@ -96,6 +111,24 @@ class DelegationService
 
             return $newTask;
         });
+    }
+
+    /**
+     * The delegate must be an existing user (default guard's user provider) of the request's tenant.
+     */
+    protected function assertDelegateInTenant(string $type, string $id, ?string $tenantId): void
+    {
+        $provider = config('auth.guards.'.config('auth.defaults.guard').'.provider', 'users');
+        $user = $type === 'user' ? Auth::createUserProvider($provider)?->retrieveById($id) : null;
+
+        if (! $user) {
+            throw new UnauthorizedActionException('Delegate not found.', 422);
+        }
+
+        $userTenant = $user->tenant_id ?? null;
+        if ($tenantId !== null && $userTenant !== null && (string) $userTenant !== $tenantId) {
+            throw new UnauthorizedActionException('Delegate not found.', 422);
+        }
     }
 
     /**

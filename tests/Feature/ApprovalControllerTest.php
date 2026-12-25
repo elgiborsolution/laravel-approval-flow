@@ -3,9 +3,15 @@
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
 use ESolution\ApprovalFlow\Tests\TestCase;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class ApprovalControllerTest extends TestCase
 {
@@ -20,12 +26,26 @@ class ApprovalControllerTest extends TestCase
 
         // Bind a test identity resolver matching the test approver
         $this->app->singleton(IdentityResolver::class, fn () => new TestIdentityResolver);
+
+        // Submit needs a registered, existing approvable and Approval.Requests.Create
+        Schema::create('test_invoices', function ($t) {
+            $t->string('id')->primary();
+            $t->string('status_txt')->nullable();
+            $t->timestamps();
+        });
+        config(['approval-flow.approvable_types' => ['App\\Models\\Invoice' => TestInvoice::class]]);
+        Gate::before(fn (?Authenticatable $u = null) => true);
+    }
+
+    protected function newInvoiceId(): string
+    {
+        return TestInvoice::create(['id' => Str::uuid()->toString()])->id;
     }
 
     protected function seedWorkflow(): void
     {
         $workflow = ApprovalWorkflow::forceCreate([
-            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'slug' => 'test-workflow',
             'name' => 'Test Workflow',
             'status' => 'active',
@@ -34,7 +54,7 @@ class ApprovalControllerTest extends TestCase
         $this->workflowId = $workflow->id;
 
         $step = ApprovalWorkflowStep::forceCreate([
-            'id' => \Illuminate\Support\Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'workflow_id' => $this->workflowId,
             'order' => 1,
             'name' => 'Manager Approval',
@@ -55,7 +75,7 @@ class ApprovalControllerTest extends TestCase
         $response = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
@@ -77,7 +97,7 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
@@ -95,13 +115,13 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
         $instanceId = $submit->json('data.id');
 
-        $task = \ESolution\ApprovalFlow\Models\ApprovalTask::where('instance_id', $instanceId)->first();
+        $task = ApprovalTask::where('instance_id', $instanceId)->first();
 
         $response = $this->postJson("/api/approval/{$instanceId}/approve", [
             'task_id' => $task->id,
@@ -123,12 +143,12 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
         $instanceId = $submit->json('data.id');
-        $task = \ESolution\ApprovalFlow\Models\ApprovalTask::where('instance_id', $instanceId)->first();
+        $task = ApprovalTask::where('instance_id', $instanceId)->first();
 
         $response = $this->postJson("/api/approval/{$instanceId}/approve", [
             'task_id' => $task->id,
@@ -143,15 +163,15 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
         $instanceId = $submit->json('data.id');
-        $task = \ESolution\ApprovalFlow\Models\ApprovalTask::where('instance_id', $instanceId)->first();
+        $task = ApprovalTask::where('instance_id', $instanceId)->first();
 
         // Use a different (fake) instance ID in the URL
-        $fakeInstanceId = \Illuminate\Support\Str::uuid()->toString();
+        $fakeInstanceId = Str::uuid()->toString();
 
         $response = $this->postJson("/api/approval/{$fakeInstanceId}/approve", [
             'task_id' => $task->id,
@@ -165,12 +185,12 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
         $instanceId = $submit->json('data.id');
-        $task = \ESolution\ApprovalFlow\Models\ApprovalTask::where('instance_id', $instanceId)->first();
+        $task = ApprovalTask::where('instance_id', $instanceId)->first();
 
         $response = $this->postJson("/api/approval/{$instanceId}/reject", [
             'task_id' => $task->id,
@@ -186,7 +206,7 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
@@ -205,7 +225,7 @@ class ApprovalControllerTest extends TestCase
         $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
@@ -220,7 +240,7 @@ class ApprovalControllerTest extends TestCase
         $submit = $this->postJson('/api/approval/submit', [
             'module' => 'invoices',
             'approvable_type' => 'App\\Models\\Invoice',
-            'approvable_id' => \Illuminate\Support\Str::uuid()->toString(),
+            'approvable_id' => $this->newInvoiceId(),
             'workflow_id' => $this->workflowId,
         ]);
 
@@ -273,4 +293,15 @@ class UnauthorizedIdentityResolver implements IdentityResolver
     {
         return null;
     }
+}
+
+class TestInvoice extends Model
+{
+    protected $table = 'test_invoices';
+
+    protected $guarded = [];
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 }

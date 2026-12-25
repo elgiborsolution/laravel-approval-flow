@@ -58,6 +58,7 @@ class SecureDefaultsTest extends TestCase
         $this->getJson('/api/approval-admin/workflows', $h)->assertStatus(403);
         $this->postJson('/api/approval-admin/rules', [], $h)->assertStatus(403);
         $this->putJson('/api/approval-admin/settings', ['key' => 'mode', 'value' => 'none'], $h)->assertStatus(403);
+        $this->postJson('/api/approval/submit', [], $h)->assertStatus(403);
     }
 
     public function test_x_tenant_header_cannot_switch_tenant(): void

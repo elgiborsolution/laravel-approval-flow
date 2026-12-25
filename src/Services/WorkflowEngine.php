@@ -373,7 +373,22 @@ class WorkflowEngine
             fn ($a) => ! $this->authorizationService->isSelfApproval($instance, (string) $a['type'], (string) $a['id'])
         ));
         if ($approvers && ! $eligible) {
-            throw new \RuntimeException("No eligible approver for step '{$step->name}': the requester cannot approve their own request");
+            $fallback = config('approval-flow.fallback_approver');
+            if (is_array($fallback) && isset($fallback['type'], $fallback['id'])
+                && ! $this->authorizationService->isSelfApproval($instance, (string) $fallback['type'], (string) $fallback['id'])) {
+                $eligible = [['type' => (string) $fallback['type'], 'id' => (string) $fallback['id']]];
+            } else {
+                // Don't throw: that would roll back the approval that advanced here and trap the request.
+                // It stays pending without tasks (cancellable) and someone is told.
+                $this->auditService->log(
+                    instance: $instance,
+                    action: 'needs_attention',
+                    statusFrom: $instance->state,
+                    statusTo: $instance->state,
+                    comment: "No eligible approver for step '{$step->name}': the requester is its only approver",
+                );
+                $this->enqueueOutbox($instance, 'approval.needs_attention', $tenantId);
+            }
         }
         $approvers = $eligible;
 

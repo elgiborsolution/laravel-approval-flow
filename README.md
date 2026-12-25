@@ -211,7 +211,8 @@ The `SharedDbTenantResolver` resolves tenant context in this priority:
 |---|---|
 | `enforce_service_auth` | When `true`, all service methods (approve, reject, cancel, delegate) enforce authorization even when called from code, not just HTTP |
 | `read_access_level` | `'tenant'` = any user in the same tenant can read; `'actor'` = only submitter, approvers, or admin types |
-| `allow_self_approval` | `false` (default) blocks self-approval; applied while `enforce_service_auth` is on. If the requester is the only approver of a step, submit fails with "No eligible approver" |
+| `allow_self_approval` | `false` (default) blocks self-approval; applied while `enforce_service_auth` is on |
+| `fallback_approver` | Assigned when the requester is a step's only approver. If null, the request stays pending without tasks (cancellable) and an `approval.needs_attention` outbox event is queued |
 | `require_identity` | Appends `EnsureAuthenticated` middleware that rejects requests without a resolved identity |
 
 ### Adapter Drivers
@@ -294,7 +295,7 @@ Or use the built-in `SharedDbTenantResolver` which works out of the box if your 
 ```bash
 curl -X POST http://your-app/api/approval-admin/workflows \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "slug": "purchase-order",
     "name": "Purchase Order Approval",
@@ -323,7 +324,7 @@ Then **publish** the workflow to make it active:
 
 ```bash
 curl -X POST http://your-app/api/approval-admin/workflows/{workflow-id}/publish \
-  -H "X-Tenant: tenant-uuid-here"
+  -H "Authorization: Bearer <token>"
 ```
 
 ### 4. Create a Rule
@@ -333,7 +334,7 @@ Rules determine **when** an approval is triggered:
 ```bash
 curl -X POST http://your-app/api/approval-admin/rules \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "slug": "high-value-po",
@@ -356,7 +357,7 @@ curl -X POST http://your-app/api/approval-admin/rules \
 ```bash
 curl -X POST http://your-app/api/approval/check \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "action": "create",
@@ -382,7 +383,7 @@ Response:
 ```bash
 curl -X POST http://your-app/api/approval/submit \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "approvable_type": "App\\Models\\PurchaseOrder",
@@ -394,7 +395,7 @@ curl -X POST http://your-app/api/approval/submit \
 
 The workflow is resolved server-side: with `action`, the rules are evaluated against data loaded from the approvable model itself (client `data` is ignored for routing; put notes in `metadata`), otherwise the module's default workflow is used. `workflow_id` / `rule_id` in the request body are ignored.
 
-For rule routing, register the model in `approvable_types` (alias => class; morph-map aliases also work). The model is loaded by id and must belong to the caller's tenant when it has a `tenant_id`. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
+The approvable must be registered in `approvable_types` (alias => class; morph-map aliases also work), for every submit. The model is loaded by id and must belong to the caller's tenant when it has a `tenant_id` (else 404). When the module has active rules, `action` is required (422 without it). The default `EloquentStateDriver` also only writes status to registered models. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
 
 ### 6. Approve or Reject
 
@@ -402,7 +403,7 @@ For rule routing, register the model in `approvable_types` (alias => class; morp
 
 ```bash
 curl http://your-app/api/approval/pending \
-  -H "X-Tenant: tenant-uuid-here"
+  -H "Authorization: Bearer <token>"
 ```
 
 **Approve** a task:
@@ -410,7 +411,7 @@ curl http://your-app/api/approval/pending \
 ```bash
 curl -X POST http://your-app/api/approval/{instance-id}/approve \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -H "X-Idempotency-Key: unique-key-for-retry-safety" \
   -d '{
     "task_id": "task-uuid",
@@ -423,7 +424,7 @@ curl -X POST http://your-app/api/approval/{instance-id}/approve \
 ```bash
 curl -X POST http://your-app/api/approval/{instance-id}/reject \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "task_id": "task-uuid",
     "comment": "Budget exceeded. Please revise."
@@ -499,7 +500,7 @@ All routes are prefixed with `/api/approval` and use configured middleware.
 | Method | Endpoint | Description | Request Body |
 |---|---|---|---|
 | `POST` | `/check` | Check if action needs approval | `module`, `action`, `data?`, `detail_data?` |
-| `POST` | `/submit` | Submit new approval request (workflow resolved server-side) | `module`, `approvable_type`, `approvable_id`, `action?`, `metadata?` |
+| `POST` | `/submit` | Submit new approval request (workflow resolved server-side; needs `Approval.Requests.Create`) | `module`, `approvable_type`, `approvable_id`, `action?`, `metadata?` |
 | `GET` | `/pending` | List pending tasks for current user | — |
 | `POST` | `/{instanceId}/approve` | Approve a task | `task_id`, `comment?` |
 | `POST` | `/{instanceId}/reject` | Reject a task | `task_id`, `comment?` |
@@ -542,6 +543,7 @@ Names follow `Module.Resource.Action` and live in `config('approval-flow.permiss
 
 | Permission | Allows |
 |---|---|
+| `Approval.Requests.Create` | Submit a request (`POST /api/approval/submit`); set `permissions.requests_create` to null to allow any authenticated user |
 | `Approval.Settings.View` | Read the approval mode |
 | `Approval.Settings.Edit` | Change approval settings |
 | `Approval.Workflows.View` | List / show workflows |
@@ -554,13 +556,13 @@ Names follow `Module.Resource.Action` and live in `config('approval-flow.permiss
 | `Approval.Requests.InstantApprove` | Instant-approve every remaining step of a request without being an approver on each step |
 
 ```bash
-php artisan authentication:sync-permissions Approval.Settings.View Approval.Settings.Edit \
+php artisan authentication:sync-permissions Approval.Requests.Create Approval.Settings.View Approval.Settings.Edit \
   Approval.Workflows.View Approval.Workflows.Create Approval.Workflows.Publish \
   Approval.Rules.View Approval.Rules.Create Approval.Metrics.View Approval.AuditLogs.View \
   Approval.Requests.InstantApprove
 ```
 
-Public `/api/approval/*` routes need authentication only; who may act is decided by task assignment.
+Other public `/api/approval/*` routes need authentication only; who may act is decided by task assignment. Delegation targets must be existing users (default guard's user provider) of the request's tenant who have no task in that step yet.
 
 ---
 
@@ -1179,11 +1181,15 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 ### To 1.0 (security hardening)
 
 - **Laravel 12/13 only.** Laravel 11 is dropped (security advisories).
+- **An `IdentityResolver` is required** (`identity_resolver` config, e.g. `SharedDbTenantResolver::class`). With the default `null`, every HTTP request is rejected with 401.
+- **Register approvables:** list every submittable model in `approvable_types` (or your morph map). Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
+- **`AuthVerifier::verify()` signature** is now `verify($challengeId, $response, $actorType, $actorId, $payloadHash)`; custom verifiers must check the challenge belongs to that actor and payload.
+- **Delegation** only to existing users of the request's tenant who have no task in the step yet.
 - **Routes require auth by default:** `api_middleware` and `admin_middleware` default to `['api', 'auth:api']`. Set your guard in the published config if you use another one.
 - **Admin permissions:** every admin route now requires a permission (see [Permissions](#permissions)). Create them and grant them to admin roles before deploying.
 - **Tenant from the user:** the admin API and `RequireTenant` no longer read `X-Tenant`; the tenant comes from your `IdentityResolver`. Users without a resolvable tenant get 403 on tenant-required routes.
 - **`POST /api/approval/submit` ignores `workflow_id` / `rule_id`.** Send `action` to route by rules; routing data comes from the approvable model (register it in `approvable_types`, optionally implement `ProvidesApprovalData`). Client `data` is not used. `WorkflowEngine::submit()` still accepts them but rejects workflows/rules from another tenant, inactive workflows, and rule/workflow/module mismatches (HTTP 422).
-- **No self-approval by default** (`allow_self_approval => false`): the requester gets no task, cannot act on or be delegated a task of their own request. A step whose only approver is the requester makes submit fail.
+- **No self-approval by default** (`allow_self_approval => false`): the requester gets no task, cannot act on or be delegated a task of their own request. If the requester is a step's only approver, `fallback_approver` gets the task, else the request waits (pending, no task) with an `approval.needs_attention` event.
 - **Instant approval** is limited to `Approval.Requests.InstantApprove` holders or approvers of every remaining step, and now sets the host model status to `approved`.
 - **State machine:** when an `any` step completes, or any task is rejected, the remaining pending tasks of the request are set to `expired`. Tasks of a step the request has left can no longer be approved/rejected.
 

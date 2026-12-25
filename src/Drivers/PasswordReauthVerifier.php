@@ -29,36 +29,32 @@ class PasswordReauthVerifier implements AuthVerifier
         ];
     }
 
-    public function verify(string $challengeId, string $response): bool
+    public function verify(string $challengeId, string $response, string $actorType, string $actorId, string $payloadHash): bool
     {
-        $challenge = ApprovalChallenge::find($challengeId);
+        // Atomic: count the attempt only on a live challenge bound to this actor + payload, within the limit.
+        $claimed = ApprovalChallenge::where('id', $challengeId)
+            ->where('actor_type', $actorType)
+            ->where('actor_id', $actorId)
+            ->where('payload_hash', $payloadHash)
+            ->where('is_used', false)
+            ->where('expires_at', '>', now())
+            ->whereColumn('attempts', '<', 'max_attempts')
+            ->increment('attempts');
 
-        if (! $challenge || ! $challenge->isValid()) {
+        if ($claimed === 0) {
             return false;
         }
 
-        // Increment attempt counter
-        $challenge->attempts++;
-        $challenge->save();
-
-        // Resolve the user and check password
         $userModel = config('auth.providers.users.model', 'App\\Models\\User');
-
-        if (! class_exists($userModel)) {
-            return false;
-        }
-
-        $user = $userModel::find($challenge->actor_id);
+        $user = class_exists($userModel) ? $userModel::find($actorId) : null;
 
         if (! $user || ! Hash::check($response, $user->password)) {
             return false;
         }
 
-        // Mark as used (single-use)
-        $challenge->is_used = true;
-        $challenge->used_at = now();
-        $challenge->save();
-
-        return true;
+        // Single-use, also under concurrency
+        return ApprovalChallenge::where('id', $challengeId)
+            ->where('is_used', false)
+            ->update(['is_used' => true, 'used_at' => now()]) === 1;
     }
 }
