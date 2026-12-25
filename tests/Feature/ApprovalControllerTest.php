@@ -31,6 +31,7 @@ class ApprovalControllerTest extends TestCase
         Schema::create('test_invoices', function ($t) {
             $t->string('id')->primary();
             $t->string('status_txt')->nullable();
+            $t->string('tenant_id')->nullable();
             $t->timestamps();
         });
         config(['approval-flow.approvable_types' => ['App\\Models\\Invoice' => TestInvoice::class]]);

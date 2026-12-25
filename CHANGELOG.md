@@ -11,7 +11,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Routes default to `['api', 'auth:api']`; admin routes require `Approval.*` permissions; admin tenant comes from the `IdentityResolver`, not `X-Tenant`.
 - Admin audit verification is scoped to the caller's tenant; null-tenant admin queries no longer list every tenant's rows.
 
-- Submit always loads the approvable through the `approvable_types` allow-list with tenant ownership; `action` required when the module has rules; `EloquentStateDriver` only writes registered models. `Approval.Requests.Create` guards submit.
+- Submit always loads the approvable through the `approvable_types` allow-list with tenant ownership (per-type `tenant_column`, explicit `tenant_scoped => false` opt-out, fail closed when the column is missing); `action` required when the module has rules; `EloquentStateDriver` only writes registered models. `Approval.Requests.Create` guards submit.
 - Instant-approval challenges are bound to actor + payload; attempts counted atomically within the limit; single use under concurrency. `AuthVerifier::verify()` takes actor and payload hash.
 - Delegation refuses delegates who already hold a task in the step, and delegates that are not existing users of the tenant.
 

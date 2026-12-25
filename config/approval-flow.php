@@ -126,7 +126,15 @@ return [
     | else its attributes); client-sent `data` is never used for routing.
     | Morph-map aliases are accepted too.
     |
-    | Example: ['purchase-order' => App\Models\PurchaseOrder::class]
+    | Ownership: the record's tenant column must equal the caller's tenant.
+    | A model without that column is rejected (422) unless you opt out.
+    |
+    |   'purchase-order' => App\Models\PurchaseOrder::class,   // column tenant_id
+    |   'inventory.document' => [
+    |       'model' => Document::class,
+    |       'tenant_column' => 'organization_id',
+    |   ],
+    |   'global-thing' => ['model' => Thing::class, 'tenant_scoped' => false],
     |
     */
     'approvable_types' => [],

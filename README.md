@@ -395,7 +395,19 @@ curl -X POST http://your-app/api/approval/submit \
 
 The workflow is resolved server-side: with `action`, the rules are evaluated against data loaded from the approvable model itself (client `data` is ignored for routing; put notes in `metadata`), otherwise the module's default workflow is used. `workflow_id` / `rule_id` in the request body are ignored.
 
-The approvable must be registered in `approvable_types` (alias => class; morph-map aliases also work), for every submit. The model is loaded by id and must belong to the caller's tenant when it has a `tenant_id` (else 404). When the module has active rules, `action` is required (422 without it). The default `EloquentStateDriver` also only writes status to registered models. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
+The approvable must be registered in `approvable_types` (alias => class; morph-map aliases also work), for every submit. The model is loaded by id and its tenant column must equal the caller's tenant (else 404). A tenant-scoped type whose model lacks the column is rejected (422, fail closed).
+
+```php
+'approvable_types' => [
+    'purchase-order' => App\Models\PurchaseOrder::class,          // tenant column: tenant_id
+    'inventory.document' => [                                     // key = morph class / alias
+        'model' => ESolution\Inventory\Models\Document::class,
+        'tenant_column' => 'organization_id',
+    ],
+    'global-thing' => ['model' => App\Models\Thing::class, 'tenant_scoped' => false], // explicit opt-out
+],
+```
+ When the module has active rules, `action` is required (422 without it). The default `EloquentStateDriver` also only writes status to registered models. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
 
 ### 6. Approve or Reject
 
@@ -1182,7 +1194,7 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 
 - **Laravel 12/13 only.** Laravel 11 is dropped (security advisories).
 - **An `IdentityResolver` is required** (`identity_resolver` config, e.g. `SharedDbTenantResolver::class`). With the default `null`, every HTTP request is rejected with 401.
-- **Register approvables:** list every submittable model in `approvable_types` (or your morph map). Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
+- **Register approvables:** list every submittable model in `approvable_types` (or your morph map); set `tenant_column` when it is not `tenant_id`, or `'tenant_scoped' => false` to opt out. Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
 - **`AuthVerifier::verify()` signature** is now `verify($challengeId, $response, $actorType, $actorId, $payloadHash)`; custom verifiers must check the challenge belongs to that actor and payload.
 - **Delegation** only to existing users of the request's tenant who have no task in the step yet.
 - **Routes require auth by default:** `api_middleware` and `admin_middleware` default to `['api', 'auth:api']`. Set your guard in the published config if you use another one.

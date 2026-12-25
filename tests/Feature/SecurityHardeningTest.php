@@ -65,6 +65,13 @@ class SecurityHardeningTest extends TestCase
             $t->integer('amount')->default(0);
             $t->timestamps();
         });
+
+        Schema::create('test_org_docs', function (Blueprint $t) {
+            $t->string('id')->primary();
+            $t->string('organization_id')->nullable();
+            $t->string('status_txt')->nullable();
+            $t->timestamps();
+        });
     }
 
     protected function workflow(array $steps, string $slug = 'invoices', ?string $tenant = null, string $rejectionTarget = 'draft'): ApprovalWorkflow
@@ -265,6 +272,38 @@ class SecurityHardeningTest extends TestCase
 
         $this->assertSame('approved', $instance->fresh()->state);
         $this->assertSame('draft', TestDoc::find($instance->approvable_id)->status_txt);
+    }
+
+    public function test_per_type_tenant_column_scopes_ownership(): void
+    {
+        config(['approval-flow.approvable_types' => [
+            'inventory.document' => ['model' => TestOrgDoc::class, 'tenant_column' => 'organization_id'],
+        ]]);
+        $this->workflow([['any', ['a']]], 'invoices', 'org-a');
+        $mine = TestOrgDoc::create(['id' => Str::uuid()->toString(), 'organization_id' => 'org-a']);
+        $theirs = TestOrgDoc::create(['id' => Str::uuid()->toString(), 'organization_id' => 'org-b']);
+        $this->identity->id = 'req';
+        $this->identity->tenant = 'org-a';
+        $submit = fn ($doc) => $this->postJson('/api/approval/submit', [
+            'module' => 'invoices', 'approvable_type' => 'inventory.document', 'approvable_id' => $doc->id,
+        ]);
+
+        $submit($theirs)->assertStatus(404);
+        $submit($mine)->assertStatus(201);
+    }
+
+    public function test_model_without_tenant_column_fails_closed_unless_opted_out(): void
+    {
+        config(['approval-flow.approvable_types' => ['inventory.document' => TestOrgDoc::class]]);
+        $this->workflow([['any', ['a']]]);
+        $doc = TestOrgDoc::create(['id' => Str::uuid()->toString(), 'organization_id' => 'org-b']);
+        $this->identity->id = 'req';
+        $payload = ['module' => 'invoices', 'approvable_type' => 'inventory.document', 'approvable_id' => $doc->id];
+
+        $this->postJson('/api/approval/submit', $payload)->assertStatus(422);
+
+        config(['approval-flow.approvable_types' => ['inventory.document' => ['model' => TestOrgDoc::class, 'tenant_scoped' => false]]]);
+        $this->postJson('/api/approval/submit', $payload)->assertStatus(201);
     }
 
     // ── Delegation guards ────────────────────────────────────
@@ -491,6 +530,17 @@ class TestUser extends User
     protected $keyType = 'string';
 
     public $timestamps = false;
+}
+
+class TestOrgDoc extends Model
+{
+    protected $table = 'test_org_docs';
+
+    protected $guarded = [];
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 }
 
 class TestDoc extends Model
