@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.0.1] - 2026-12-25
+
+### Fixed
+- Rule numeric operators (`>`, `>=`, `<`, `<=`, `=`, `==`, `!=`) compare plain decimal operands exactly with bcmath instead of via float, so amount thresholds no longer misroute at precision edges (long fractions, values above 2^53). Non-numeric operands keep the previous behaviour.
+- `ext-bcmath` is now a declared requirement.
+
 ## [1.0.0] - 2026-12-25
 
 ### Security

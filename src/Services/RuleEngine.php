@@ -138,6 +138,19 @@ class RuleEngine
      */
     protected function compareValues(mixed $actual, string $operator, mixed $expected): bool
     {
+        // Plain decimal operands are compared exactly; float casts misroute at precision edges.
+        if (in_array($operator, ['=', '==', '!=', '>', '>=', '<', '<='], true)
+            && ($cmp = $this->decimalCompare($actual, $expected)) !== null) {
+            return match ($operator) {
+                '=', '==' => $cmp === 0,
+                '!=' => $cmp !== 0,
+                '>' => $cmp > 0,
+                '>=' => $cmp >= 0,
+                '<' => $cmp < 0,
+                '<=' => $cmp <= 0,
+            };
+        }
+
         return match ($operator) {
             '=' => $actual == $expected,
             '==' => $actual == $expected,
@@ -153,5 +166,33 @@ class RuleEngine
             'contains' => is_string($actual) && is_string($expected) && str_contains($actual, $expected),
             default => false,
         };
+    }
+
+    /**
+     * bccomp() result for two plain decimal operands (no exponent/INF/NaN), or null.
+     */
+    protected function decimalCompare(mixed $a, mixed $b): ?int
+    {
+        $a = $this->toPlainDecimal($a);
+        $b = $this->toPlainDecimal($b);
+        if ($a === null || $b === null) {
+            return null;
+        }
+
+        $scale = max(strlen(explode('.', $a)[1] ?? ''), strlen(explode('.', $b)[1] ?? ''));
+
+        return bccomp($a, $b, $scale);
+    }
+
+    protected function toPlainDecimal(mixed $value): ?string
+    {
+        if (! is_int($value) && ! is_float($value) && ! is_string($value)) {
+            return null;
+        }
+        if (! preg_match('/^\s*([+-]?)(\d*)(?:\.(\d*))?\s*$/', (string) $value, $m) || ($m[2] === '' && ($m[3] ?? '') === '')) {
+            return null;
+        }
+
+        return ($m[1] === '-' ? '-' : '').($m[2] === '' ? '0' : $m[2]).(($m[3] ?? '') !== '' ? '.'.$m[3] : '');
     }
 }

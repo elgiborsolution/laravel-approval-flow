@@ -184,4 +184,51 @@ class RuleEngineTest extends TestCase
         $this->assertNotNull($this->engine->evaluate('invoices', 'create'));
         $this->assertNull($this->engine->evaluate('purchase_orders', 'create'));
     }
+
+    public function test_numeric_threshold_compares_exact_decimals(): void
+    {
+        ApprovalRule::create([
+            'id' => fake()->uuid(),
+            'module' => 'invoices',
+            'slug' => 'over-100m',
+            'name' => 'Over 100M',
+            'condition_type' => 'field',
+            'conditions' => ['field' => 'amount', 'operator' => '>', 'value' => '100000000'],
+            'status' => 'active',
+            'priority' => 1,
+        ]);
+
+        $this->assertNotNull($this->engine->evaluate('invoices', 'create', ['amount' => '100000000.000000001']));
+        $this->assertNull($this->engine->evaluate('invoices', 'create', ['amount' => '100000000.000000000']));
+    }
+
+    public function test_numeric_operators_are_exact_at_precision_edges(): void
+    {
+        $engine = new class extends RuleEngine
+        {
+            public function cmp(mixed $a, string $op, mixed $b): bool
+            {
+                return $this->compareValues($a, $op, $b);
+            }
+        };
+
+        // above 2^53
+        $this->assertTrue($engine->cmp('9007199254740993', '>', '9007199254740992'));
+        $this->assertFalse($engine->cmp('9007199254740993', '<=', '9007199254740992'));
+        $this->assertTrue($engine->cmp('100000000', '<', '100000000.000000001'));
+        $this->assertTrue($engine->cmp('-0.10', '>=', '-0.1'));
+        $this->assertTrue($engine->cmp(15000000, '>', 10000000));
+        $this->assertTrue($engine->cmp('1.5', '>', 1));
+
+        // == / != on numeric strings stay numeric, but exact
+        $this->assertTrue($engine->cmp('100.0', '==', '100'));
+        $this->assertTrue($engine->cmp('100.00', '=', 100));
+        $this->assertFalse($engine->cmp('100000000.000000001', '==', '100000000'));
+        $this->assertTrue($engine->cmp('100000000.000000001', '!=', '100000000'));
+
+        // non-numeric operands keep the previous behaviour
+        $this->assertTrue($engine->cmp('abc', '==', 'abc'));
+        $this->assertTrue($engine->cmp('1e3', '==', '1000'));
+        $this->assertFalse($engine->cmp('abc', '>', 5));
+    }
 }
