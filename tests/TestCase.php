@@ -8,7 +8,9 @@ use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
 use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
 use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
 use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
+use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 
 abstract class TestCase extends OrchestraTestCase
@@ -80,5 +82,19 @@ abstract class TestCase extends OrchestraTestCase
     protected function defineDatabaseMigrations(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->loadMigrationsFrom(__DIR__.'/database/migrations');
+    }
+
+    /** A real workflow row, for fixtures that need a valid workflow_id FK. */
+    protected function createWorkflowId(?string $tenantId = null): string
+    {
+        return ApprovalWorkflow::forceCreate([
+            'id' => Str::uuid()->toString(),
+            'tenant_id' => $tenantId,
+            'slug' => 'fixture-'.Str::random(8),
+            'name' => 'Fixture',
+            'status' => 'active',
+            'rejection_target' => 'draft',
+        ])->id;
     }
 }

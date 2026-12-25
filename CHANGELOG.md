@@ -22,9 +22,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Default `identity_resolver` = `SharedDbTenantResolver` with configurable `tenant_attribute`.
 - `POST /api/approval-admin/rules/{id}/activate` (`Approval.Rules.Activate`).
 - `RoleBasedApproverResolver` supports a single `role()` relation (laravel-auth `roles_id`).
-- `TEST_DB_DRIVER=pgsql|mysql` to run the suite against a real database.
+- `TEST_DB_DRIVER=pgsql|mysql` to run the suite against a real database; CI runs it on MySQL 8.4 and PostgreSQL 16.
 
 ### Fixed
+- PostgreSQL: the logs immutability trigger compared `json` with `IS DISTINCT FROM` (no operator), failing every allowed log update; migration 000015 replaces the function.
 - Migrations run on PostgreSQL: `pending_guard` uses `||` on pgsql/sqlite; the checkpoints self-referencing FK is added after the primary key.
 - Requester as a step's only approver no longer throws mid-approval: `fallback_approver` or `approval.needs_attention` event.
 - Approve/reject lock the request row first and count step completion inside the lock (no lost concurrent approvals).

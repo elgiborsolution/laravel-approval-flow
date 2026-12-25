@@ -20,10 +20,8 @@ use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -48,30 +46,11 @@ class SecurityHardeningTest extends TestCase
 
         Gate::before(fn (?Authenticatable $u = null, string $ability = '') => $ability === 'Approval.Requests.Create' ? true : null);
 
-        Schema::create('test_users', function (Blueprint $t) {
-            $t->string('id')->primary();
-            $t->string('tenant_id')->nullable();
-            $t->string('password')->nullable();
-        });
         config(['auth.providers.users.model' => TestUser::class]);
         foreach (['a', 'b', 'c', 'x', 'req', 'req2'] as $u) {
             TestUser::create(['id' => $u, 'password' => bcrypt('pw')]);
         }
 
-        Schema::create('test_docs', function (Blueprint $t) {
-            $t->string('id')->primary();
-            $t->string('status_txt')->nullable();
-            $t->string('tenant_id')->nullable();
-            $t->integer('amount')->default(0);
-            $t->timestamps();
-        });
-
-        Schema::create('test_org_docs', function (Blueprint $t) {
-            $t->string('id')->primary();
-            $t->string('organization_id')->nullable();
-            $t->string('status_txt')->nullable();
-            $t->timestamps();
-        });
     }
 
     protected function workflow(array $steps, string $slug = 'invoices', ?string $tenant = null, string $rejectionTarget = 'draft'): ApprovalWorkflow

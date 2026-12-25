@@ -10,7 +10,6 @@ use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class ApprovalControllerTest extends TestCase
@@ -28,12 +27,6 @@ class ApprovalControllerTest extends TestCase
         $this->app->singleton(IdentityResolver::class, fn () => new TestIdentityResolver);
 
         // Submit needs a registered, existing approvable and Approval.Requests.Create
-        Schema::create('test_invoices', function ($t) {
-            $t->string('id')->primary();
-            $t->string('status_txt')->nullable();
-            $t->string('tenant_id')->nullable();
-            $t->timestamps();
-        });
         config(['approval-flow.approvable_types' => ['App\\Models\\Invoice' => TestInvoice::class]]);
         Gate::before(fn (?Authenticatable $u = null) => true);
     }
