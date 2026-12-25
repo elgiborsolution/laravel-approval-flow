@@ -48,9 +48,18 @@ return [
     |
     */
     'state_driver' => EloquentStateDriver::class,
-    // REQUIRED for the HTTP routes: null binds NullIdentityResolver and every
-    // request is rejected (401). Use SharedDbTenantResolver or your own.
-    'identity_resolver' => null,
+    // Who is acting and in which tenant. The default reads auth()->user() (works
+    // with laravel-auth and any standard guard) and the user's tenant attribute.
+    // null binds NullIdentityResolver: every HTTP request is rejected (401).
+    'identity_resolver' => SharedDbTenantResolver::class,
+
+    // User attribute holding the tenant (e.g. 'organization_id'). Also used to
+    // scope RoleBasedApproverResolver when the users table has that column.
+    'tenant_attribute' => 'tenant_id',
+
+    // Accept X-Tenant when NO user is authenticated (service-to-service behind
+    // your own token check). Off by default: the header is never trusted alone.
+    'trust_tenant_header_without_user' => false,
     'tenant_resolver' => SharedDbTenantResolver::class,
     'audit_anchor' => NullAuditAnchor::class,
 
@@ -158,6 +167,7 @@ return [
         'workflows_publish' => 'Approval.Workflows.Publish',
         'rules_view' => 'Approval.Rules.View',
         'rules_create' => 'Approval.Rules.Create',
+        'rules_activate' => 'Approval.Rules.Activate',
         'metrics_view' => 'Approval.Metrics.View',
         'audit_view' => 'Approval.AuditLogs.View',
         // Lets a user instant-approve every remaining step of a request even

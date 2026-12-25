@@ -84,6 +84,7 @@ Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(functio
     // Rules
     Route::get('/rules', [ApprovalAdminController::class, 'listRules'])->middleware($can('rules_view'));
     Route::post('/rules', [ApprovalAdminController::class, 'createRule'])->middleware($can('rules_create'));
+    Route::post('/rules/{id}/activate', [ApprovalAdminController::class, 'activateRule'])->middleware($can('rules_activate'));
 
     // Metrics & Audit
     Route::get('/metrics', [ApprovalAdminController::class, 'metrics'])->middleware($can('metrics_view'));

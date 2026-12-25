@@ -131,9 +131,23 @@ php artisan migrate
 
 > **Note:** Migrations are also auto-loaded by the service provider. Publishing is optional if you need to customize them.
 
-### 4. Configure Your Identity Resolver
+### 4. Identity, tenant and auth
 
-The package **requires** an `IdentityResolver` to function properly in production. See [Implement the IdentityResolver](#2-implement-the-identityresolver) for setup.
+The default `identity_resolver` is `SharedDbTenantResolver`: the actor is `auth()->user()` (any guard, incl. laravel-auth / Passport) and the tenant is read from the user attribute named by `tenant_attribute` (default `tenant_id`; e.g. `organization_id`). Without an authenticated user every route returns 401 (fail closed); setting `identity_resolver` to `null` rejects every request. Replace it only if your actor/tenant comes from elsewhere ([custom resolver](#2-implement-the-identityresolver)).
+
+```php
+'identity_resolver' => \ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver::class,
+'tenant_attribute'  => 'tenant_id', // attribute on your User model
+```
+
+Users without a tenant value get 403 on tenant-required routes (`api_require_tenant` / `admin_require_tenant`, both on by default; turn them off for single-tenant apps). The `api` guard must exist (`auth:api` is in the default middleware); change the middleware if you use another guard.
+
+### 5. Host model requirements
+
+- **Status column:** `EloquentStateDriver` writes `pending_approval` / `approved` / `rejected` / `cancelled` to the column named by `default_status_field` (default `status_txt`) on the approvable model. Add that column, change the setting, or bind your own `state_driver`.
+- **Register approvables** in `approvable_types` with their tenant column (see [Check & Submit](#5-check--submit-approvals)).
+- **Approvers:** the built-in `role` resolver reads `auth.providers.users.model` with either a `roles()` (many-to-many) or `role()` (laravel-auth, `users.roles_id`) relation, limited to the tenant when the users table has the `tenant_attribute` column.
+- **Rules** created via the admin API start as `draft`; activate them with `POST /api/approval-admin/rules/{id}/activate`.
 
 ---
 
@@ -544,7 +558,8 @@ All routes are prefixed with `/api/approval-admin`, require an authenticated use
 | `GET` | `/workflows/{id}` | Show workflow details with steps & SLA rules | `Approval.Workflows.View` |
 | `POST` | `/workflows/{id}/publish` | Publish draft → active (retires previous) | `Approval.Workflows.Publish` |
 | `GET` | `/rules` | List approval rules (paginated) | `Approval.Rules.View` |
-| `POST` | `/rules` | Create a new rule | `Approval.Rules.Create` |
+| `POST` | `/rules` | Create a new rule (status `draft`) | `Approval.Rules.Create` |
+| `POST` | `/rules/{id}/activate` | Draft → active (retires the previous active version of the slug; workflow must be active) | `Approval.Rules.Activate` |
 | `GET` | `/metrics` | Get metrics history (`module?`, `limit?`) | `Approval.Metrics.View` |
 | `GET` | `/audit/verify` | Verify hash chain for an instance (`instance_id`) | `Approval.AuditLogs.View` |
 | `GET` | `/audit/checkpoints` | List audit checkpoints (paginated) | `Approval.AuditLogs.View` |
@@ -563,6 +578,7 @@ Names follow `Module.Resource.Action` and live in `config('approval-flow.permiss
 | `Approval.Workflows.Publish` | Activate a draft workflow |
 | `Approval.Rules.View` | List rules |
 | `Approval.Rules.Create` | Create rules |
+| `Approval.Rules.Activate` | Activate a draft rule |
 | `Approval.Metrics.View` | Read metrics |
 | `Approval.AuditLogs.View` | Verify audit chains, list checkpoints |
 | `Approval.Requests.InstantApprove` | Instant-approve every remaining step of a request without being an approver on each step |
@@ -570,7 +586,7 @@ Names follow `Module.Resource.Action` and live in `config('approval-flow.permiss
 ```bash
 php artisan authentication:sync-permissions Approval.Requests.Create Approval.Settings.View Approval.Settings.Edit \
   Approval.Workflows.View Approval.Workflows.Create Approval.Workflows.Publish \
-  Approval.Rules.View Approval.Rules.Create Approval.Metrics.View Approval.AuditLogs.View \
+  Approval.Rules.View Approval.Rules.Create Approval.Rules.Activate Approval.Metrics.View Approval.AuditLogs.View \
   Approval.Requests.InstantApprove
 ```
 
@@ -733,7 +749,7 @@ Resolves approvers by role IDs from your user model:
 }
 ```
 
-This queries users via `whereHas('roles', ...)`. Your `User` model must have a `roles()` relationship.
+This queries `auth.providers.users.model` via `whereHas('roles', ...)` or, if there is no `roles()` relation, `whereHas('role', ...)` (laravel-auth's single role on `users.roles_id`). When the users table has the `tenant_attribute` column, only users of the request's tenant are returned.
 
 ### Custom Approver Resolver
 
@@ -1193,7 +1209,8 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 ### To 1.0 (security hardening)
 
 - **Laravel 12/13 only.** Laravel 11 is dropped (security advisories).
-- **An `IdentityResolver` is required** (`identity_resolver` config, e.g. `SharedDbTenantResolver::class`). With the default `null`, every HTTP request is rejected with 401.
+- **Identity resolver:** the default is now `SharedDbTenantResolver` (reads `auth()->user()` and the `tenant_attribute`, default `tenant_id`). If you published the old config with `'identity_resolver' => null`, set it, or every HTTP request is rejected with 401. `X-Tenant` without an authenticated user is ignored unless `trust_tenant_header_without_user` is true.
+- **Role resolver** now limits approvers to the request's tenant when the users table has the `tenant_attribute` column.
 - **Register approvables:** list every submittable model in `approvable_types` (or your morph map); set `tenant_column` when it is not `tenant_id`, or `'tenant_scoped' => false` to opt out. Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
 - **`AuthVerifier::verify()` signature** is now `verify($challengeId, $response, $actorType, $actorId, $payloadHash)`; custom verifiers must check the challenge belongs to that actor and payload.
 - **Delegation** only to existing users of the request's tenant who have no task in the step yet.

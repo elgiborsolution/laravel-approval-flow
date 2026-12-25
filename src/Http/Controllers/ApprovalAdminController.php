@@ -230,6 +230,38 @@ class ApprovalAdminController extends Controller
     }
 
     /**
+     * POST /api/approval-admin/rules/{id}/activate
+     * Draft rule → active. Its workflow must be active and in the caller's tenant.
+     */
+    public function activateRule(string $id): JsonResponse
+    {
+        $rule = ApprovalRule::query()->tap(fn ($q) => $this->scopeTenant($q))->findOrFail($id);
+
+        if ($rule->status !== 'draft') {
+            return response()->json(['error' => 'Only draft rules can be activated'], 422);
+        }
+
+        $workflowOk = ApprovalWorkflow::active()->tap(fn ($q) => $this->scopeTenant($q))->whereKey($rule->workflow_id)->exists();
+        if (! $workflowOk) {
+            return response()->json(['error' => 'The rule\'s workflow must be active and belong to this tenant'], 422);
+        }
+
+        // One active version per (tenant, module, slug): retire the previous one
+        DB::transaction(function () use ($rule) {
+            ApprovalRule::where('tenant_key', $rule->tenant_key)
+                ->where('module', $rule->module)
+                ->where('slug', $rule->slug)
+                ->where('status', 'active')
+                ->update(['status' => 'retired']);
+
+            $rule->status = 'active';
+            $rule->save();
+        });
+
+        return response()->json(['data' => $rule->fresh()]);
+    }
+
+    /**
      * GET /api/approval-admin/metrics
      */
     public function metrics(Request $request): JsonResponse

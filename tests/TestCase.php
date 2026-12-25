@@ -32,6 +32,15 @@ abstract class TestCase extends OrchestraTestCase
             'prefix' => '',
         ]);
 
+        // Optional real-DB run: TEST_DB_DRIVER=pgsql|mysql plus DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD
+        if ($driver = env('TEST_DB_DRIVER')) {
+            $app['config']->set('database.connections.testing', array_merge(
+                $app['config']->get("database.connections.{$driver}"),
+                ['host' => env('DB_HOST'), 'port' => env('DB_PORT'), 'database' => env('DB_DATABASE'),
+                    'username' => env('DB_USERNAME'), 'password' => env('DB_PASSWORD')]
+            ));
+        }
+
         // Set package config defaults
         $app['config']->set('approval-flow.table_prefix', 'approval_');
         $app['config']->set('approval-flow.sentinel_tenant', '__SYSTEM__');

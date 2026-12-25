@@ -11,7 +11,13 @@ return new class extends Migration
         $prefix = config('approval-flow.table_prefix', 'approval_');
         $sentinelTenant = config('approval-flow.sentinel_tenant', '__SYSTEM__');
 
-        Schema::create($prefix.'instances', function (Blueprint $table) use ($prefix, $sentinelTenant) {
+        // MySQL needs CONCAT(); Postgres/SQLite concatenate with || (MySQL treats || as OR)
+        $tenantKey = "COALESCE(tenant_id, '{$sentinelTenant}')";
+        $concat = in_array(Schema::getConnection()->getDriverName(), ['pgsql', 'sqlite'], true)
+            ? "{$tenantKey} || ':' || approvable_type || ':' || approvable_id"
+            : "CONCAT({$tenantKey}, ':', approvable_type, ':', approvable_id)";
+
+        Schema::create($prefix.'instances', function (Blueprint $table) use ($prefix, $concat) {
             $table->uuid('id')->primary();
             $table->string('tenant_id')->nullable();
 
@@ -45,7 +51,7 @@ return new class extends Migration
             // Generated column for null-safe pending uniqueness:
             // Only one pending instance per (tenant, approvable) at a time
             $table->string('pending_guard')->nullable()
-                ->storedAs("CASE WHEN state = 'pending' THEN CONCAT(COALESCE(tenant_id, '{$sentinelTenant}'), ':', approvable_type, ':', approvable_id) ELSE NULL END");
+                ->storedAs("CASE WHEN state = 'pending' THEN {$concat} ELSE NULL END");
 
             $table->unique('pending_guard', 'instances_pending_unique');
 

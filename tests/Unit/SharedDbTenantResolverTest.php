@@ -4,6 +4,7 @@ namespace ESolution\ApprovalFlow\Tests\Unit;
 
 use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
 use ESolution\ApprovalFlow\Tests\TestCase;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -91,11 +92,34 @@ class SharedDbTenantResolverTest extends TestCase
 
     public function test_unauthenticated_request_trusts_x_tenant_header(): void
     {
+        config(['approval-flow.trust_tenant_header_without_user' => true]);
         Auth::shouldReceive('user')->andReturn(null);
 
         $this->app['request']->headers->set('X-Tenant', 'service-tenant-123');
 
         $this->assertEquals('service-tenant-123', $this->resolver->getTenantId());
+    }
+
+    public function test_unauthenticated_request_ignores_x_tenant_header_by_default(): void
+    {
+        Auth::shouldReceive('user')->andReturn(null);
+
+        $this->app['request']->headers->set('X-Tenant', 'service-tenant-123');
+
+        $this->assertNull($this->resolver->getTenantId());
+    }
+
+    public function test_tenant_attribute_is_configurable(): void
+    {
+        config(['approval-flow.tenant_attribute' => 'organization_id']);
+        $user = new class extends User
+        {
+            protected $guarded = [];
+        };
+        $user->forceFill(['id' => 7, 'organization_id' => 'org-1']);
+        Auth::shouldReceive('user')->andReturn($user);
+
+        $this->assertSame('org-1', $this->resolver->getTenantId());
     }
 
     public function test_unauthenticated_request_without_header_returns_null(): void

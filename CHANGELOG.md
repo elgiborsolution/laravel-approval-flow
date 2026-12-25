@@ -15,7 +15,17 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Instant-approval challenges are bound to actor + payload; attempts counted atomically within the limit; single use under concurrency. `AuthVerifier::verify()` takes actor and payload hash.
 - Delegation refuses delegates who already hold a task in the step, and delegates that are not existing users of the tenant.
 
+- `SharedDbTenantResolver` no longer trusts `X-Tenant` without an authenticated user unless `trust_tenant_header_without_user` is enabled.
+- `RoleBasedApproverResolver` limits approvers to the request's tenant (when the users table has the tenant column).
+
+### Added
+- Default `identity_resolver` = `SharedDbTenantResolver` with configurable `tenant_attribute`.
+- `POST /api/approval-admin/rules/{id}/activate` (`Approval.Rules.Activate`).
+- `RoleBasedApproverResolver` supports a single `role()` relation (laravel-auth `roles_id`).
+- `TEST_DB_DRIVER=pgsql|mysql` to run the suite against a real database.
+
 ### Fixed
+- Migrations run on PostgreSQL: `pending_guard` uses `||` on pgsql/sqlite; the checkpoints self-referencing FK is added after the primary key.
 - Requester as a step's only approver no longer throws mid-approval: `fallback_approver` or `approval.needs_attention` event.
 - Approve/reject lock the request row first and count step completion inside the lock (no lost concurrent approvals).
 - Pending sibling tasks are expired when an `any` step completes or a task is rejected; tasks from a left step/earlier round can no longer be acted on.

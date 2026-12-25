@@ -2,6 +2,7 @@
 
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
+use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Tests\TestCase;
@@ -84,6 +85,35 @@ class SecureDefaultsTest extends TestCase
             'conditions' => ['action' => 'create'], 'workflow_id' => $mine->id,
         ], ['X-Tenant' => 't2'])->assertStatus(201);
         $this->assertSame('t1', ApprovalRule::first()->tenant_id);
+    }
+
+    public function test_rule_activation_requires_permission_and_retires_previous_version(): void
+    {
+        $wf = $this->workflow('t1');
+        $make = fn ($status) => ApprovalRule::create([
+            'id' => Str::uuid()->toString(), 'tenant_id' => 't1', 'module' => 'invoices', 'slug' => 'r', 'name' => 'r',
+            'condition_type' => 'action', 'conditions' => ['action' => 'create'], 'workflow_id' => $wf->id, 'status' => $status,
+        ]);
+        $old = $make('active');
+        $draft = $make('draft');
+        $this->loginTenantUser('t1');
+
+        $this->postJson("/api/approval-admin/rules/{$draft->id}/activate")->assertStatus(403);
+
+        Gate::define('Approval.Rules.Activate', fn () => true);
+        $this->postJson("/api/approval-admin/rules/{$draft->id}/activate")->assertOk()->assertJsonPath('data.status', 'active');
+        $this->assertSame('retired', $old->fresh()->status);
+    }
+
+    public function test_shipped_identity_resolver_works_with_auth_user(): void
+    {
+        $shipped = require __DIR__.'/../../config/approval-flow.php';
+        $this->assertSame(SharedDbTenantResolver::class, $shipped['identity_resolver']);
+
+        $this->workflow('t1');
+        Gate::define('Approval.Workflows.View', fn () => true);
+        $this->loginTenantUser('t1');
+        $this->getJson('/api/approval-admin/workflows')->assertOk();
     }
 
     public function test_permission_names_are_module_resource_action(): void
