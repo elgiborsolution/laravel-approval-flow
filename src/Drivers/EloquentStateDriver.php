@@ -3,7 +3,9 @@
 namespace ESolution\ApprovalFlow\Drivers;
 
 use ESolution\ApprovalFlow\Contracts\ApprovableStateDriver;
+use ESolution\ApprovalFlow\Support\ApprovableTypes;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
 
 class EloquentStateDriver implements ApprovableStateDriver
 {
@@ -30,11 +32,15 @@ class EloquentStateDriver implements ApprovableStateDriver
 
     protected function resolveModel(string $approvableType, string $approvableId): ?Model
     {
-        if (! class_exists($approvableType)) {
+        // Only allow-listed models (approvable_types / morph map) are ever loaded or written.
+        $class = ApprovableTypes::resolve($approvableType);
+
+        if (! $class) {
+            Log::warning('ApprovalFlow: approvable type not registered in approvable_types; status not updated', ['type' => $approvableType]);
+
             return null;
         }
 
-        /** @var class-string<Model> $approvableType */
-        return $approvableType::find($approvableId);
+        return $class::find($approvableId);
     }
 }

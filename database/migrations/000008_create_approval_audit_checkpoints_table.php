@@ -10,7 +10,7 @@ return new class extends Migration
     {
         $prefix = config('approval-flow.table_prefix', 'approval_');
 
-        Schema::create($prefix.'audit_checkpoints', function (Blueprint $table) use ($prefix) {
+        Schema::create($prefix.'audit_checkpoints', function (Blueprint $table) {
             $table->uuid('id')->primary(); // = batch_id referenced by logs
             $table->string('tenant_id')->nullable();
 
@@ -41,14 +41,17 @@ return new class extends Migration
             $table->timestamp('purged_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
 
+            $table->index(['tenant_id', 'state']);
+            $table->index('state');
+            $table->index(['window_start', 'window_end']);
+        });
+
+        // Self-reference added after the table (and its primary key) exist; Postgres needs the PK first
+        Schema::table($prefix.'audit_checkpoints', function (Blueprint $table) use ($prefix) {
             $table->foreign('prev_checkpoint_id')
                 ->references('id')
                 ->on($prefix.'audit_checkpoints')
                 ->nullOnDelete();
-
-            $table->index(['tenant_id', 'state']);
-            $table->index('state');
-            $table->index(['window_start', 'window_end']);
         });
     }
 

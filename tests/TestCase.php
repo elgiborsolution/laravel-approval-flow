@@ -3,7 +3,14 @@
 namespace ESolution\ApprovalFlow\Tests;
 
 use ESolution\ApprovalFlow\ApprovalFlowServiceProvider;
+use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
+use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
+use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
+use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
+use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
+use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 
 abstract class TestCase extends OrchestraTestCase
@@ -27,6 +34,15 @@ abstract class TestCase extends OrchestraTestCase
             'prefix' => '',
         ]);
 
+        // Optional real-DB run: TEST_DB_DRIVER=pgsql|mysql plus DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD
+        if ($driver = env('TEST_DB_DRIVER')) {
+            $app['config']->set('database.connections.testing', array_merge(
+                $app['config']->get("database.connections.{$driver}"),
+                ['host' => env('DB_HOST'), 'port' => env('DB_PORT'), 'database' => env('DB_DATABASE'),
+                    'username' => env('DB_USERNAME'), 'password' => env('DB_PASSWORD')]
+            ));
+        }
+
         // Set package config defaults
         $app['config']->set('approval-flow.table_prefix', 'approval_');
         $app['config']->set('approval-flow.sentinel_tenant', '__SYSTEM__');
@@ -38,6 +54,9 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('approval-flow.outbox.lease_seconds', 300);
         $app['config']->set('approval-flow.outbox.retry_delay_seconds', 60);
         $app['config']->set('approval-flow.routes.enabled', true);
+        // Legacy controller tests run without a guard; SecureDefaultsTest covers the real defaults.
+        $app['config']->set('approval-flow.routes.api_middleware', ['api']);
+        $app['config']->set('approval-flow.routes.admin_middleware', ['api']);
         $app['config']->set('approval-flow.routes.admin_require_tenant', false);
         $app['config']->set('approval-flow.routes.api_require_tenant', false);
         $app['config']->set('approval-flow.routes.require_identity', false);
@@ -47,12 +66,12 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('approval-flow.challenge_max_attempts', 3);
 
         // Use default drivers
-        $app['config']->set('approval-flow.state_driver', \ESolution\ApprovalFlow\Drivers\EloquentStateDriver::class);
-        $app['config']->set('approval-flow.audit_anchor', \ESolution\ApprovalFlow\Drivers\NullAuditAnchor::class);
-        $app['config']->set('approval-flow.auth_verifier', \ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier::class);
-        $app['config']->set('approval-flow.identity_resolver', \ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver::class);
+        $app['config']->set('approval-flow.state_driver', EloquentStateDriver::class);
+        $app['config']->set('approval-flow.audit_anchor', NullAuditAnchor::class);
+        $app['config']->set('approval-flow.auth_verifier', PasswordReauthVerifier::class);
+        $app['config']->set('approval-flow.identity_resolver', SharedDbTenantResolver::class);
         $app['config']->set('approval-flow.approver_resolvers', [
-            'role' => \ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver::class,
+            'role' => RoleBasedApproverResolver::class,
         ]);
     }
 
@@ -63,5 +82,19 @@ abstract class TestCase extends OrchestraTestCase
     protected function defineDatabaseMigrations(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->loadMigrationsFrom(__DIR__.'/database/migrations');
+    }
+
+    /** A real workflow row, for fixtures that need a valid workflow_id FK. */
+    protected function createWorkflowId(?string $tenantId = null): string
+    {
+        return ApprovalWorkflow::forceCreate([
+            'id' => Str::uuid()->toString(),
+            'tenant_id' => $tenantId,
+            'slug' => 'fixture-'.Str::random(8),
+            'name' => 'Fixture',
+            'status' => 'active',
+            'rejection_target' => 'draft',
+        ])->id;
     }
 }

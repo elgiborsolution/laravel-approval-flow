@@ -43,9 +43,11 @@ class SharedDbTenantResolver implements IdentityResolver
         $user = Auth::user();
         $headerTenantId = request()->header('X-Tenant');
 
-        // ── Path A: Authenticated user WITH tenant_id attribute ──
-        if ($user && isset($user->tenant_id)) {
-            $userTenantId = (string) $user->tenant_id;
+        $attribute = (string) config('approval-flow.tenant_attribute', 'tenant_id');
+
+        // ── Path A: Authenticated user WITH tenant attribute ──
+        if ($user && isset($user->{$attribute})) {
+            $userTenantId = (string) $user->{$attribute};
 
             // If X-Tenant header is provided, it MUST match the user's tenant.
             // This prevents spoofing: a user in tenant A cannot send X-Tenant: B
@@ -92,7 +94,7 @@ class SharedDbTenantResolver implements IdentityResolver
         // (e.g. service-to-service calls with pre-validated tokens).
         // When require_identity is enabled, EnsureAuthenticated middleware
         // would have already blocked unauthenticated requests.
-        if ($headerTenantId !== null && $headerTenantId !== '') {
+        if ($headerTenantId !== null && $headerTenantId !== '' && config('approval-flow.trust_tenant_header_without_user', false)) {
             return $headerTenantId;
         }
 

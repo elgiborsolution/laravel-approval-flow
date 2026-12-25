@@ -34,6 +34,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 - [API Reference](#api-reference)
   - [Public API Routes](#public-api-routes)
   - [Admin API Routes](#admin-api-routes)
+  - [Permissions](#permissions)
 - [Using the WorkflowEngine Programmatically](#using-the-workflowengine-programmatically)
 - [Rule Engine](#rule-engine)
   - [Condition Types](#condition-types)
@@ -56,6 +57,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
   - [Custom Tenant Resolver](#custom-tenant-resolver)
   - [Custom Audit Anchor](#custom-audit-anchor)
   - [Custom SLA Actions](#custom-sla-actions)
+- [Upgrading](#upgrading)
 - [Testing](#testing)
 - [License](#license)
 
@@ -84,7 +86,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 ## Requirements
 
 - **PHP** ≥ 8.3
-- **Laravel** 11.x or 12.x
+- **Laravel** 12.x or 13.x
 - **Database** MySQL 8+ (for generated columns) or PostgreSQL 14+
 
 ---
@@ -129,9 +131,23 @@ php artisan migrate
 
 > **Note:** Migrations are also auto-loaded by the service provider. Publishing is optional if you need to customize them.
 
-### 4. Configure Your Identity Resolver
+### 4. Identity, tenant and auth
 
-The package **requires** an `IdentityResolver` to function properly in production. See [Implement the IdentityResolver](#2-implement-the-identityresolver) for setup.
+The default `identity_resolver` is `SharedDbTenantResolver`: the actor is `auth()->user()` (any guard, incl. laravel-auth / Passport) and the tenant is read from the user attribute named by `tenant_attribute` (default `tenant_id`; e.g. `organization_id`). Without an authenticated user every route returns 401 (fail closed); setting `identity_resolver` to `null` rejects every request. Replace it only if your actor/tenant comes from elsewhere ([custom resolver](#2-implement-the-identityresolver)).
+
+```php
+'identity_resolver' => \ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver::class,
+'tenant_attribute'  => 'tenant_id', // attribute on your User model
+```
+
+Users without a tenant value get 403 on tenant-required routes (`api_require_tenant` / `admin_require_tenant`, both on by default; turn them off for single-tenant apps). The `api` guard must exist (`auth:api` is in the default middleware); change the middleware if you use another guard.
+
+### 5. Host model requirements
+
+- **Status column:** `EloquentStateDriver` writes `pending_approval` / `approved` / `rejected` / `cancelled` to the column named by `default_status_field` (default `status_txt`) on the approvable model. Add that column, change the setting, or bind your own `state_driver`.
+- **Register approvables** in `approvable_types` with their tenant column (see [Check & Submit](#5-check--submit-approvals)).
+- **Approvers:** the built-in `role` resolver reads `auth.providers.users.model` with either a `roles()` (many-to-many) or `role()` (laravel-auth, `users.roles_id`) relation, limited to the tenant when the users table has the `tenant_attribute` column.
+- **Rules** created via the admin API start as `draft`; activate them with `POST /api/approval-admin/rules/{id}/activate`.
 
 ---
 
@@ -166,10 +182,10 @@ Modes are resolved with **5-level precedence** (most specific wins):
 'tenant_resolver' => SharedDbTenantResolver::class,
 
 'routes' => [
-    // Require X-Tenant header on admin routes
+    // Require a tenant (resolved from the authenticated user) on admin routes
     'admin_require_tenant' => true,
 
-    // Require X-Tenant header on public API routes
+    // Require a resolved tenant on public API routes
     'api_require_tenant' => true,
 ],
 ```
@@ -181,7 +197,7 @@ The `SharedDbTenantResolver` resolves tenant context in this priority:
 3. **`X-Tenant` header** — ONLY when no user is authenticated (service-to-service)
 4. `null` — system-level context
 
-> **Security:** The `X-Tenant` header is **never blindly trusted**. If a user is authenticated, their `tenant_id` takes precedence. Mismatched headers are logged and ignored.
+> **Security:** The `X-Tenant` header is **never blindly trusted**. If a user is authenticated, their `tenant_id` takes precedence. Mismatched headers are logged and ignored. The admin controller and `RequireTenant` middleware read the tenant only from the `IdentityResolver`, never from the raw header.
 
 ### Security & Authorization
 
@@ -195,6 +211,10 @@ The `SharedDbTenantResolver` resolves tenant context in this priority:
 // Actor types that bypass read access checks
 'read_access_admin_types' => [], // e.g. ['admin', 'superadmin']
 
+// Requester may never approve/reject/instant-approve their own request,
+// gets no task on it, and cannot be delegated to
+'allow_self_approval' => false,
+
 // Authentication & identity enforcement
 'routes' => [
     'require_identity' => true, // Block anonymous requests
@@ -205,6 +225,8 @@ The `SharedDbTenantResolver` resolves tenant context in this priority:
 |---|---|
 | `enforce_service_auth` | When `true`, all service methods (approve, reject, cancel, delegate) enforce authorization even when called from code, not just HTTP |
 | `read_access_level` | `'tenant'` = any user in the same tenant can read; `'actor'` = only submitter, approvers, or admin types |
+| `allow_self_approval` | `false` (default) blocks self-approval; applied while `enforce_service_auth` is on |
+| `fallback_approver` | Assigned when the requester is a step's only approver. If null, the request stays pending without tasks (cancellable) and an `approval.needs_attention` outbox event is queued |
 | `require_identity` | Appends `EnsureAuthenticated` middleware that rejects requests without a resolved identity |
 
 ### Adapter Drivers
@@ -287,7 +309,7 @@ Or use the built-in `SharedDbTenantResolver` which works out of the box if your 
 ```bash
 curl -X POST http://your-app/api/approval-admin/workflows \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "slug": "purchase-order",
     "name": "Purchase Order Approval",
@@ -316,7 +338,7 @@ Then **publish** the workflow to make it active:
 
 ```bash
 curl -X POST http://your-app/api/approval-admin/workflows/{workflow-id}/publish \
-  -H "X-Tenant: tenant-uuid-here"
+  -H "Authorization: Bearer <token>"
 ```
 
 ### 4. Create a Rule
@@ -326,7 +348,7 @@ Rules determine **when** an approval is triggered:
 ```bash
 curl -X POST http://your-app/api/approval-admin/rules \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "slug": "high-value-po",
@@ -349,7 +371,7 @@ curl -X POST http://your-app/api/approval-admin/rules \
 ```bash
 curl -X POST http://your-app/api/approval/check \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "action": "create",
@@ -375,16 +397,31 @@ Response:
 ```bash
 curl -X POST http://your-app/api/approval/submit \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "module": "purchase-order",
     "approvable_type": "App\\Models\\PurchaseOrder",
     "approvable_id": "po-uuid-here",
-    "workflow_id": "workflow-uuid",
-    "rule_id": "rule-uuid",
+    "action": "create",
     "metadata": { "requested_by": "John Doe" }
   }'
 ```
+
+The workflow is resolved server-side: with `action`, the rules are evaluated against data loaded from the approvable model itself (client `data` is ignored for routing; put notes in `metadata`), otherwise the module's default workflow is used. `workflow_id` / `rule_id` in the request body are ignored.
+
+The approvable must be registered in `approvable_types` (alias => class; morph-map aliases also work), for every submit. The model is loaded by id and its tenant column must equal the caller's tenant (else 404). A tenant-scoped type whose model lacks the column is rejected (422, fail closed).
+
+```php
+'approvable_types' => [
+    'purchase-order' => App\Models\PurchaseOrder::class,          // tenant column: tenant_id
+    'inventory.document' => [                                     // key = morph class / alias
+        'model' => ESolution\Inventory\Models\Document::class,
+        'tenant_column' => 'organization_id',
+    ],
+    'global-thing' => ['model' => App\Models\Thing::class, 'tenant_scoped' => false], // explicit opt-out
+],
+```
+ When the module has active rules, `action` is required (422 without it). The default `EloquentStateDriver` also only writes status to registered models. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
 
 ### 6. Approve or Reject
 
@@ -392,7 +429,7 @@ curl -X POST http://your-app/api/approval/submit \
 
 ```bash
 curl http://your-app/api/approval/pending \
-  -H "X-Tenant: tenant-uuid-here"
+  -H "Authorization: Bearer <token>"
 ```
 
 **Approve** a task:
@@ -400,7 +437,7 @@ curl http://your-app/api/approval/pending \
 ```bash
 curl -X POST http://your-app/api/approval/{instance-id}/approve \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -H "X-Idempotency-Key: unique-key-for-retry-safety" \
   -d '{
     "task_id": "task-uuid",
@@ -413,7 +450,7 @@ curl -X POST http://your-app/api/approval/{instance-id}/approve \
 ```bash
 curl -X POST http://your-app/api/approval/{instance-id}/reject \
   -H "Content-Type: application/json" \
-  -H "X-Tenant: tenant-uuid-here" \
+  -H "Authorization: Bearer <token>" \
   -d '{
     "task_id": "task-uuid",
     "comment": "Budget exceeded. Please revise."
@@ -489,7 +526,7 @@ All routes are prefixed with `/api/approval` and use configured middleware.
 | Method | Endpoint | Description | Request Body |
 |---|---|---|---|
 | `POST` | `/check` | Check if action needs approval | `module`, `action`, `data?`, `detail_data?` |
-| `POST` | `/submit` | Submit new approval request | `module`, `approvable_type`, `approvable_id`, `workflow_id?`, `rule_id?`, `metadata?` |
+| `POST` | `/submit` | Submit new approval request (workflow resolved server-side; needs `Approval.Requests.Create`) | `module`, `approvable_type`, `approvable_id`, `action?`, `metadata?` |
 | `GET` | `/pending` | List pending tasks for current user | — |
 | `POST` | `/{instanceId}/approve` | Approve a task | `task_id`, `comment?` |
 | `POST` | `/{instanceId}/reject` | Reject a task | `task_id`, `comment?` |
@@ -504,27 +541,56 @@ All routes are prefixed with `/api/approval` and use configured middleware.
 
 | Header | Required | Description |
 |---|---|---|
-| `X-Tenant` | Yes (when `api_require_tenant` is `true`) | Tenant identifier for multi-tenant scoping |
+| `X-Tenant` | No | Ignored for authenticated users with a `tenant_id` (tenant comes from the user) |
 | `X-Idempotency-Key` | No | Prevents duplicate approve/reject operations |
-| `Authorization` | Yes (production) | Your app's auth token (e.g., `Bearer <token>`) |
+| `Authorization` | Yes | Token for the `api` guard (default middleware `['api', 'auth:api']`) |
 
 ### Admin API Routes
 
-All routes are prefixed with `/api/approval-admin` and require tenant context.
+All routes are prefixed with `/api/approval-admin`, require an authenticated user, a tenant resolved from that user, and the listed permission.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/settings` | Get current approval mode |
-| `PUT` | `/settings` | Update settings (`key`, `value`, `module?`) |
-| `GET` | `/workflows` | List workflows (paginated) |
-| `POST` | `/workflows` | Create a new workflow with steps |
-| `GET` | `/workflows/{id}` | Show workflow details with steps & SLA rules |
-| `POST` | `/workflows/{id}/publish` | Publish draft → active (retires previous) |
-| `GET` | `/rules` | List approval rules (paginated) |
-| `POST` | `/rules` | Create a new rule |
-| `GET` | `/metrics` | Get metrics history (`module?`, `limit?`) |
-| `GET` | `/audit/verify` | Verify hash chain for an instance (`instance_id`) |
-| `GET` | `/audit/checkpoints` | List audit checkpoints (paginated) |
+| Method | Endpoint | Description | Permission |
+|---|---|---|---|
+| `GET` | `/settings` | Get current approval mode | `Approval.Settings.View` |
+| `PUT` | `/settings` | Update settings (`key`, `value`, `module?`) | `Approval.Settings.Edit` |
+| `GET` | `/workflows` | List workflows (paginated) | `Approval.Workflows.View` |
+| `POST` | `/workflows` | Create a new workflow with steps | `Approval.Workflows.Create` |
+| `GET` | `/workflows/{id}` | Show workflow details with steps & SLA rules | `Approval.Workflows.View` |
+| `POST` | `/workflows/{id}/publish` | Publish draft → active (retires previous) | `Approval.Workflows.Publish` |
+| `GET` | `/rules` | List approval rules (paginated) | `Approval.Rules.View` |
+| `POST` | `/rules` | Create a new rule (status `draft`) | `Approval.Rules.Create` |
+| `POST` | `/rules/{id}/activate` | Draft → active (retires the previous active version of the slug; workflow must be active) | `Approval.Rules.Activate` |
+| `GET` | `/metrics` | Get metrics history (`module?`, `limit?`) | `Approval.Metrics.View` |
+| `GET` | `/audit/verify` | Verify hash chain for an instance (`instance_id`) | `Approval.AuditLogs.View` |
+| `GET` | `/audit/checkpoints` | List audit checkpoints (paginated) | `Approval.AuditLogs.View` |
+
+### Permissions
+
+Names follow `Module.Resource.Action` and live in `config('approval-flow.permissions')`, so you can rename them. They are checked with Laravel's Gate (`can:` route middleware). With `elgibor-solution/laravel-authentication` v2 they resolve through role permissions automatically; otherwise define Gates for them.
+
+| Permission | Allows |
+|---|---|
+| `Approval.Requests.Create` | Submit a request (`POST /api/approval/submit`); set `permissions.requests_create` to null to allow any authenticated user |
+| `Approval.Settings.View` | Read the approval mode |
+| `Approval.Settings.Edit` | Change approval settings |
+| `Approval.Workflows.View` | List / show workflows |
+| `Approval.Workflows.Create` | Create draft workflows |
+| `Approval.Workflows.Publish` | Activate a draft workflow |
+| `Approval.Rules.View` | List rules |
+| `Approval.Rules.Create` | Create rules |
+| `Approval.Rules.Activate` | Activate a draft rule |
+| `Approval.Metrics.View` | Read metrics |
+| `Approval.AuditLogs.View` | Verify audit chains, list checkpoints |
+| `Approval.Requests.InstantApprove` | Instant-approve every remaining step of a request without being an approver on each step |
+
+```bash
+php artisan authentication:sync-permissions Approval.Requests.Create Approval.Settings.View Approval.Settings.Edit \
+  Approval.Workflows.View Approval.Workflows.Create Approval.Workflows.Publish \
+  Approval.Rules.View Approval.Rules.Create Approval.Rules.Activate Approval.Metrics.View Approval.AuditLogs.View \
+  Approval.Requests.InstantApprove
+```
+
+Other public `/api/approval/*` routes need authentication only; who may act is decided by task assignment. Delegation targets must be existing users (default guard's user provider) of the request's tenant who have no task in that step yet.
 
 ---
 
@@ -683,7 +749,7 @@ Resolves approvers by role IDs from your user model:
 }
 ```
 
-This queries users via `whereHas('roles', ...)`. Your `User` model must have a `roles()` relationship.
+This queries `auth.providers.users.model` via `whereHas('roles', ...)` or, if there is no `roles()` relation, `whereHas('role', ...)` (laravel-auth's single role on `users.roles_id`). When the users table has the `tenant_attribute` column, only users of the request's tenant are returned.
 
 ### Custom Approver Resolver
 
@@ -791,6 +857,8 @@ POST /api/approval/{instance-id}/instant/verify
     "comment": "Approved on-site"
 }
 ```
+
+Who may instant-approve: a user holding `Approval.Requests.InstantApprove`, or a user who is an approver on **every remaining step** (current step: a pending task; later steps: returned by the step's resolver; on `all` steps they must be the only approver). The requester never can (unless `allow_self_approval`). On success the host model status is set to `approved` and an `approval.completed` outbox event is queued.
 
 Configuration:
 
@@ -1111,11 +1179,11 @@ For production, configure your middleware stacks:
 'routes' => [
     'enabled' => true,
 
-    // Public API: add your auth guard
-    'api_middleware' => ['api', 'auth:sanctum'],
+    // Defaults; swap the guard if needed, e.g. 'auth:sanctum'
+    'api_middleware' => ['api', 'auth:api'],
 
-    // Admin API: add auth + authorization
-    'admin_middleware' => ['api', 'auth:sanctum', 'role:admin'],
+    // Admin routes also get a per-route `can:` permission check
+    'admin_middleware' => ['api', 'auth:api'],
 
     // Tenant enforcement
     'admin_require_tenant' => true,
@@ -1136,20 +1204,33 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 
 ---
 
+## Upgrading
+
+### To 1.0 (security hardening)
+
+- **Laravel 12/13 only.** Laravel 11 is dropped (security advisories).
+- **Identity resolver:** the default is now `SharedDbTenantResolver` (reads `auth()->user()` and the `tenant_attribute`, default `tenant_id`). If you published the old config with `'identity_resolver' => null`, set it, or every HTTP request is rejected with 401. `X-Tenant` without an authenticated user is ignored unless `trust_tenant_header_without_user` is true.
+- **Role resolver** now limits approvers to the request's tenant when the users table has the `tenant_attribute` column.
+- **Register approvables:** list every submittable model in `approvable_types` (or your morph map); set `tenant_column` when it is not `tenant_id`, or `'tenant_scoped' => false` to opt out. Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
+- **`AuthVerifier::verify()` signature** is now `verify($challengeId, $response, $actorType, $actorId, $payloadHash)`; custom verifiers must check the challenge belongs to that actor and payload.
+- **Delegation** only to existing users of the request's tenant who have no task in the step yet.
+- **Routes require auth by default:** `api_middleware` and `admin_middleware` default to `['api', 'auth:api']`. Set your guard in the published config if you use another one.
+- **Admin permissions:** every admin route now requires a permission (see [Permissions](#permissions)). Create them and grant them to admin roles before deploying.
+- **Tenant from the user:** the admin API and `RequireTenant` no longer read `X-Tenant`; the tenant comes from your `IdentityResolver`. Users without a resolvable tenant get 403 on tenant-required routes.
+- **`POST /api/approval/submit` ignores `workflow_id` / `rule_id`.** Send `action` to route by rules; routing data comes from the approvable model (register it in `approvable_types`, optionally implement `ProvidesApprovalData`). Client `data` is not used. `WorkflowEngine::submit()` still accepts them but rejects workflows/rules from another tenant, inactive workflows, and rule/workflow/module mismatches (HTTP 422).
+- **No self-approval by default** (`allow_self_approval => false`): the requester gets no task, cannot act on or be delegated a task of their own request. If the requester is a step's only approver, `fallback_approver` gets the task, else the request waits (pending, no task) with an `approval.needs_attention` event.
+- **Instant approval** is limited to `Approval.Requests.InstantApprove` holders or approvers of every remaining step, and now sets the host model status to `approved`.
+- **State machine:** when an `any` step completes, or any task is rejected, the remaining pending tasks of the request are set to `expired`. Tasks of a step the request has left can no longer be approved/rejected.
+
+---
+
 ## Testing
 
 Run the package tests:
 
 ```bash
-cd packages/e-solution/laravel-approval-flow
 composer install
-./vendor/bin/phpunit
-```
-
-Run static analysis:
-
-```bash
-./vendor/bin/phpstan --memory-limit=1G analyse src/
+composer test
 ```
 
 Format code:

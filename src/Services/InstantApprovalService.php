@@ -2,9 +2,13 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ESolution\ApprovalFlow\Contracts\ApprovableStateDriver;
 use ESolution\ApprovalFlow\Contracts\AuthVerifier;
+use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
+use ESolution\ApprovalFlow\Models\ApprovalOutbox;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class InstantApprovalService
 {
@@ -13,7 +17,20 @@ class InstantApprovalService
         protected AuditService $auditService,
         protected AuthorizationService $authorizationService,
         protected ?AuthVerifier $authVerifier = null,
+        protected ?ApprovableStateDriver $stateDriver = null,
+        protected ?IdentityResolver $identityResolver = null,
     ) {}
+
+    /** Binds a challenge to one actor and one instance. */
+    protected function payloadHash(string $instanceId, string $actorType, string $actorId): string
+    {
+        return hash('sha256', json_encode([
+            'instance_id' => $instanceId,
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+            'action' => 'instant_approve',
+        ], JSON_THROW_ON_ERROR));
+    }
 
     /**
      * Request a challenge for instant approval.
@@ -29,16 +46,10 @@ class InstantApprovalService
 
         $instance = ApprovalInstance::findOrFail($instanceId);
 
-        // Service-level authorization: verify actor is an eligible approver
-        $this->authorizationService->authorizeInstanceApprover($instanceId);
+        // Service-level authorization: authority over every remaining step (or permission)
+        $this->authorizationService->authorizeInstantApproval($instanceId);
 
-        // Create payload hash (binds challenge to this specific approval action)
-        $payloadHash = hash('sha256', json_encode([
-            'instance_id' => $instance->id,
-            'actor_type' => $actorType,
-            'actor_id' => $actorId,
-            'action' => 'instant_approve',
-        ], JSON_THROW_ON_ERROR));
+        $payloadHash = $this->payloadHash($instance->id, $actorType, $actorId);
 
         return $this->authVerifier->createChallenge($actorType, $actorId, $payloadHash);
     }
@@ -57,15 +68,17 @@ class InstantApprovalService
             throw new \RuntimeException('No auth verifier configured for instant approval');
         }
 
-        // Verify the challenge
-        if (! $this->authVerifier->verify($challengeId, $challengeResponse)) {
+        // Verify the challenge (bound to the current actor and this instance)
+        $actorType = $this->identityResolver?->getActorType() ?? 'system';
+        $actorId = $this->identityResolver?->getActorId() ?? 'system';
+        if (! $this->authVerifier->verify($challengeId, $challengeResponse, $actorType, $actorId, $this->payloadHash($instanceId, $actorType, $actorId))) {
             throw new \RuntimeException('Challenge verification failed');
         }
 
-        // Service-level authorization: verify actor is an eligible approver
-        $this->authorizationService->authorizeInstanceApprover($instanceId);
+        // Service-level authorization: authority over every remaining step (or permission)
+        $this->authorizationService->authorizeInstantApproval($instanceId);
 
-        return DB::transaction(function () use ($instanceId, $comment) {
+        return DB::transaction(function () use ($instanceId, $comment, $tenantId) {
             $instance = ApprovalInstance::where('id', $instanceId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -95,6 +108,24 @@ class InstantApprovalService
                 statusTo: 'approved',
                 comment: $comment,
             );
+
+            $this->stateDriver?->setStatus($instance->approvable_type, $instance->approvable_id, 'approved');
+
+            if (config('approval-flow.outbox.enabled', true)) {
+                ApprovalOutbox::create([
+                    'id' => Str::uuid()->toString(),
+                    'tenant_id' => $tenantId ?? $instance->tenant_id,
+                    'event_type' => 'approval.completed',
+                    'payload' => [
+                        'instance_id' => $instance->id,
+                        'approvable_type' => $instance->approvable_type,
+                        'approvable_id' => $instance->approvable_id,
+                        'state' => 'approved',
+                        'current_step_id' => null,
+                    ],
+                    'max_attempts' => config('approval-flow.outbox.max_attempts', 3),
+                ]);
+            }
 
             return $instance->fresh();
         });

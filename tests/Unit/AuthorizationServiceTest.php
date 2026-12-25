@@ -204,7 +204,7 @@ class AuthorizationServiceTest extends TestCase
             'tenant_id' => $tenantId,
             'approvable_type' => 'App\\Models\\Invoice',
             'approvable_id' => Str::uuid()->toString(),
-            'workflow_id' => Str::uuid()->toString(),
+            'workflow_id' => $this->createWorkflowId($tenantId),
             'state' => 'pending',
             'submitted_by_type' => $submitterType,
             'submitted_by_id' => $submitterId,

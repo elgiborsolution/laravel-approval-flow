@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
+
+## [1.0.0] - 2026-12-25
+
+### Security
+- Instant approval requires `Approval.Requests.InstantApprove` or approver authority on every remaining step, and updates the host model status.
+- `POST /api/approval/submit` resolves the workflow server-side, evaluating rules against data loaded from the registered, tenant-owned approvable model (`approvable_types`, `ProvidesApprovalData`), never client `data`; `WorkflowEngine::submit()` validates a supplied workflow/rule against tenant, status and module.
+- Self-approval blocked by default (`allow_self_approval`): no task for the requester, no acting on own request, no delegation to the requester.
+- Routes default to `['api', 'auth:api']`; admin routes require `Approval.*` permissions; admin tenant comes from the `IdentityResolver`, not `X-Tenant`.
+- Admin audit verification is scoped to the caller's tenant; null-tenant admin queries no longer list every tenant's rows.
+
+- Submit always loads the approvable through the `approvable_types` allow-list with tenant ownership (per-type `tenant_column`, explicit `tenant_scoped => false` opt-out, fail closed when the column is missing); `action` required when the module has rules; `EloquentStateDriver` only writes registered models. `Approval.Requests.Create` guards submit.
+- Instant-approval challenges are bound to actor + payload; attempts counted atomically within the limit; single use under concurrency. `AuthVerifier::verify()` takes actor and payload hash.
+- Delegation refuses delegates who already hold a task in the step, and delegates that are not existing users of the tenant.
+
+- `SharedDbTenantResolver` no longer trusts `X-Tenant` without an authenticated user unless `trust_tenant_header_without_user` is enabled.
+- `RoleBasedApproverResolver` limits approvers to the request's tenant (when the users table has the tenant column).
+
+### Added
+- Default `identity_resolver` = `SharedDbTenantResolver` with configurable `tenant_attribute`.
+- `POST /api/approval-admin/rules/{id}/activate` (`Approval.Rules.Activate`).
+- `RoleBasedApproverResolver` supports a single `role()` relation (laravel-auth `roles_id`).
+- `TEST_DB_DRIVER=pgsql|mysql` to run the suite against a real database; CI runs it on MySQL 8.4 and PostgreSQL 16.
+
+### Fixed
+- PostgreSQL: the logs immutability trigger compared `json` with `IS DISTINCT FROM` (no operator), failing every allowed log update; migration 000015 replaces the function.
+- Migrations run on PostgreSQL: `pending_guard` uses `||` on pgsql/sqlite; the checkpoints self-referencing FK is added after the primary key.
+- Requester as a step's only approver no longer throws mid-approval: `fallback_approver` or `approval.needs_attention` event.
+- Approve/reject lock the request row first and count step completion inside the lock (no lost concurrent approvals).
+- Pending sibling tasks are expired when an `any` step completes or a task is rejected; tasks from a left step/earlier round can no longer be acted on.
+- Reject to a specific step only accepts steps of the same workflow.
+- Default-workflow lookup no longer matches other tenants' rules when the tenant is null.
+
+### Changed
+- Requires Laravel 12 or 13 (Laravel 11 dropped). `composer test` script, GitHub Actions CI. `composer.lock` no longer committed. `larastan` dev dependency removed (it was not configured or run and blocked Laravel 12/13).

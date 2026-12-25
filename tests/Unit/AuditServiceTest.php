@@ -6,6 +6,8 @@ use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalLog;
 use ESolution\ApprovalFlow\Services\AuditService;
 use ESolution\ApprovalFlow\Tests\TestCase;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 class AuditServiceTest extends TestCase
 {
@@ -23,7 +25,7 @@ class AuditServiceTest extends TestCase
             'id' => fake()->uuid(),
             'approvable_type' => 'App\\Models\\Invoice',
             'approvable_id' => fake()->uuid(),
-            'workflow_id' => fake()->uuid(),
+            'workflow_id' => $this->createWorkflowId(),
             'state' => 'pending',
         ], $overrides));
     }
@@ -90,12 +92,16 @@ class AuditServiceTest extends TestCase
         $this->auditService->log($instance, 'submitted', 'none', 'pending');
         $log2 = $this->auditService->log($instance, 'approved', 'pending', 'approved');
 
+        // MySQL/Postgres triggers reject the tampering itself; SQLite has no trigger, so check detection there
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->expectException(QueryException::class);
+        }
+
         // Tamper with the entry hash directly in DB (bypass AppendOnlyGuard)
-        ApprovalLog::withoutEvents(function () use ($log2) {
-            \Illuminate\Support\Facades\DB::table(
-                config('approval-flow.table_prefix', 'approval_').'logs'
-            )->where('id', $log2->id)->update(['entry_hash' => 'tampered_hash_value']);
-        });
+        // Savepoint: a trigger error must not abort the outer test transaction (Postgres)
+        DB::transaction(fn () => ApprovalLog::withoutEvents(fn () => DB::table(
+            config('approval-flow.table_prefix', 'approval_').'logs'
+        )->where('id', $log2->id)->update(['entry_hash' => 'tampered_hash_value'])));
 
         $result = $this->auditService->verifyChain($instance->id);
 

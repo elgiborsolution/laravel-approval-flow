@@ -171,7 +171,7 @@ return new class extends Migration
                    OR NEW.prev_hash       != OLD.prev_hash
                    OR NEW.entry_hash      != OLD.entry_hash
                    OR NEW.comment     IS DISTINCT FROM OLD.comment
-                   OR NEW.metadata    IS DISTINCT FROM OLD.metadata
+                   OR NEW.metadata    IS DISTINCT FROM OLD.metadata -- json has no '='; replaced by 000015
                    OR NEW.request_id  IS DISTINCT FROM OLD.request_id
                    OR NEW.ip_address  IS DISTINCT FROM OLD.ip_address
                    OR NEW.user_agent  IS DISTINCT FROM OLD.user_agent

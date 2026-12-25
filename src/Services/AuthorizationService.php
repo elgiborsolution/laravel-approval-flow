@@ -6,6 +6,8 @@ use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
+use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Domain-level authorization service.
@@ -53,12 +55,92 @@ class AuthorizationService
         // Tenant boundary enforcement
         $this->enforceTenantBoundary($task->instance?->tenant_id);
 
+        if ($task->instance && $this->isSelfApproval($task->instance, $actor['type'], $actor['id'])) {
+            throw new UnauthorizedActionException('You cannot act on your own approval request.');
+        }
+
         // Actor assignment check
         if ($task->assignee_type === $actor['type'] && $task->assignee_id === $actor['id']) {
             return;
         }
 
         throw new UnauthorizedActionException('You are not authorized to act on this task.');
+    }
+
+    /**
+     * Verify the current actor may instant-approve the whole instance:
+     * tenant match, not the requester, and either the instant-approve
+     * permission or approver authority on EVERY remaining step (sole
+     * approver for "all" steps).
+     *
+     * @throws UnauthorizedActionException
+     */
+    public function authorizeInstantApproval(string $instanceId): void
+    {
+        if (! $this->isEnforcementEnabled()) {
+            return;
+        }
+
+        $instance = ApprovalInstance::with('currentStep')->where('id', $instanceId)->first();
+        if (! $instance) {
+            throw new UnauthorizedActionException("Instance {$instanceId} not found.");
+        }
+        $this->enforceTenantBoundary($instance->tenant_id);
+
+        $actor = $this->resolveActor();
+        if ($this->isSelfApproval($instance, $actor['type'], $actor['id'])) {
+            throw new UnauthorizedActionException('You cannot approve your own approval request.');
+        }
+
+        if (Gate::allows((string) config('approval-flow.permissions.instant_approve', 'Approval.Requests.InstantApprove'))) {
+            return;
+        }
+
+        $current = $instance->currentStep;
+        if (! $current) {
+            throw new UnauthorizedActionException('You are not an authorized approver for this instance.');
+        }
+
+        $currentApprovers = ApprovalTask::where('instance_id', $instance->id)
+            ->where('step_id', $current->id)
+            ->where('state', 'pending')
+            ->get(['assignee_type', 'assignee_id'])
+            ->map(fn ($t) => ['type' => $t->assignee_type, 'id' => $t->assignee_id])
+            ->all();
+
+        $steps = [[$current, $currentApprovers]];
+        $resolvers = config('approval-flow.approver_resolvers', []);
+        $later = ApprovalWorkflowStep::where('workflow_id', $instance->workflow_id)
+            ->where('order', '>', $current->order)
+            ->orderBy('order')
+            ->get();
+        foreach ($later as $step) {
+            $resolverClass = $resolvers[$step->resolver_key] ?? null;
+            $approvers = $resolverClass ? app($resolverClass)->resolve($step->resolver_params ?? [], $instance->tenant_id) : [];
+            $steps[] = [$step, $approvers];
+        }
+
+        foreach ($steps as [$step, $approvers]) {
+            $isActor = fn ($a) => $a['type'] === $actor['type'] && (string) $a['id'] === $actor['id'];
+            $mine = array_filter($approvers, $isActor);
+            $others = array_filter($approvers, fn ($a) => ! $isActor($a));
+
+            if (! $mine || ($step->approval_type === 'all' && $others)) {
+                throw new UnauthorizedActionException('Instant approval requires approver authority on every remaining step.');
+            }
+        }
+    }
+
+    /**
+     * True when self-approval is disallowed and the actor is the requester.
+     */
+    public function isSelfApproval(ApprovalInstance $instance, string $actorType, string $actorId): bool
+    {
+        if (! $this->isEnforcementEnabled() || config('approval-flow.allow_self_approval', false)) {
+            return false;
+        }
+
+        return $instance->submitted_by_type === $actorType && (string) $instance->submitted_by_id === $actorId;
     }
 
     /**

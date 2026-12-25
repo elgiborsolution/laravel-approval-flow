@@ -3,11 +3,14 @@
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Contracts\ProvidesApprovalData;
+use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Services\AuditService;
 use ESolution\ApprovalFlow\Services\AuthorizationService;
 use ESolution\ApprovalFlow\Services\DelegationService;
 use ESolution\ApprovalFlow\Services\InstantApprovalService;
 use ESolution\ApprovalFlow\Services\WorkflowEngine;
+use ESolution\ApprovalFlow\Support\ApprovableTypes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -52,6 +55,12 @@ class ApprovalController extends Controller
     /**
      * POST /api/approval/submit
      * Start a new approval workflow.
+     *
+     * The approvable must be a registered type (approvable_types / morph map)
+     * owned by the caller's tenant. The workflow is resolved server-side: rules
+     * are evaluated against data loaded from that model (never client `data`);
+     * `action` is required when the module has rules. Client-supplied
+     * workflow_id / rule_id are ignored.
      */
     public function submit(Request $request): JsonResponse
     {
@@ -59,19 +68,50 @@ class ApprovalController extends Controller
             'module' => 'required|string',
             'approvable_type' => 'required|string',
             'approvable_id' => 'required|string',
-            'workflow_id' => 'nullable|uuid',
-            'rule_id' => 'nullable|uuid',
+            'action' => 'nullable|string',
             'metadata' => 'nullable|array',
         ]);
 
         $tenantId = $this->identityResolver?->getTenantId();
+        $module = $request->input('module');
+
+        if (! ApprovableTypes::resolve($request->input('approvable_type'))) {
+            abort(422, 'approvable_type is not registered');
+        }
+        $model = ApprovableTypes::find($request->input('approvable_type'), $request->input('approvable_id'), $tenantId);
+        if (! $model) {
+            abort(404, 'Approvable not found');
+        }
+
+        $workflowId = $ruleId = null;
+        if ($request->filled('action')) {
+            [$data, $detailData] = $model instanceof ProvidesApprovalData
+                ? [$model->approvalData(), $model->approvalDetailData()]
+                : [$model->attributesToArray(), []];
+
+            $check = $this->workflowEngine->checkApprovalRequired(
+                module: $module,
+                action: $request->input('action'),
+                data: $data,
+                detailData: $detailData,
+                tenantId: $tenantId,
+            );
+            if ($check['required'] ?? false) {
+                $workflowId = $check['workflow_id'];
+                $ruleId = $check['rule_id'];
+            }
+        } elseif (ApprovalRule::active()->where('module', $module)
+            ->where(fn ($q) => $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id'))->exists()) {
+            // Without an action the rules could not be evaluated and the default could be weaker.
+            abort(422, 'action is required for modules with approval rules');
+        }
 
         $instance = $this->workflowEngine->submit(
-            module: $request->input('module'),
-            approvableType: $request->input('approvable_type'),
-            approvableId: $request->input('approvable_id'),
-            workflowId: $request->input('workflow_id'),
-            ruleId: $request->input('rule_id'),
+            module: $module,
+            approvableType: $model->getMorphClass(),
+            approvableId: (string) $model->getKey(),
+            workflowId: $workflowId,
+            ruleId: $ruleId,
             metadata: $request->input('metadata', []),
             tenantId: $tenantId,
         );

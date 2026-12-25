@@ -2,14 +2,19 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use Carbon\Carbon;
 use ESolution\ApprovalFlow\Contracts\ApprovableStateDriver;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Exceptions\ConcurrentModificationException;
+use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalOutbox;
+use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -68,7 +73,7 @@ class WorkflowEngine
     ): ApprovalInstance {
         // Resolve the workflow
         $workflow = $workflowId
-            ? ApprovalWorkflow::findOrFail($workflowId)
+            ? $this->resolveRequestedWorkflow($module, $workflowId, $ruleId, $tenantId)
             : $this->resolveDefaultWorkflow($module, $tenantId);
 
         $firstStep = $workflow->steps()->orderBy('order')->firstOrFail();
@@ -126,24 +131,9 @@ class WorkflowEngine
         $this->authorizationService->authorizeTaskAction($taskId);
 
         return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId) {
-            // Resolve the task's instance_id early for correct idempotency scope
-            $taskInstance = ApprovalTask::select('instance_id')->where('id', $taskId)->first();
-
-            // Idempotency check (scoped to instance to match DB unique constraint)
-            if ($idempotencyKey && $taskInstance) {
-                $existing = $this->findByIdempotencyKey($idempotencyKey, $tenantId, $taskInstance->instance_id);
-                if ($existing) {
-                    return $existing;
-                }
-            }
-
-            // Lock and verify task
-            $task = ApprovalTask::where('id', $taskId)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($task->state !== 'pending') {
-                throw new \RuntimeException("Task {$taskId} is not pending (current state: {$task->state})");
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+            if ($existing) {
+                return $existing;
             }
 
             // Update task
@@ -156,11 +146,6 @@ class WorkflowEngine
             }
             $task->save();
 
-            // Version-guarded instance update
-            $instance = ApprovalInstance::where('id', $task->instance_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
             $this->auditService->log(
                 instance: $instance,
                 action: 'approved',
@@ -170,8 +155,9 @@ class WorkflowEngine
                 comment: $comment,
             );
 
-            // Check if all tasks for current step are done
+            // Check if all tasks for current step are done (counted under the instance lock)
             if ($this->isStepComplete($instance)) {
+                $this->expirePendingTasks($instance);
                 $nextStep = $this->getNextStep($instance);
 
                 if ($nextStep) {
@@ -203,23 +189,9 @@ class WorkflowEngine
         $this->authorizationService->authorizeTaskAction($taskId);
 
         return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId) {
-            // Resolve the task's instance_id early for correct idempotency scope
-            $taskInstance = ApprovalTask::select('instance_id')->where('id', $taskId)->first();
-
-            // Idempotency check (scoped to instance to match DB unique constraint)
-            if ($idempotencyKey && $taskInstance) {
-                $existing = $this->findByIdempotencyKey($idempotencyKey, $tenantId, $taskInstance->instance_id);
-                if ($existing) {
-                    return $existing;
-                }
-            }
-
-            $task = ApprovalTask::where('id', $taskId)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($task->state !== 'pending') {
-                throw new \RuntimeException("Task {$taskId} is not pending (current state: {$task->state})");
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+            if ($existing) {
+                return $existing;
             }
 
             $task->state = 'rejected';
@@ -231,10 +203,6 @@ class WorkflowEngine
             }
             $task->save();
 
-            $instance = ApprovalInstance::where('id', $task->instance_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
             $this->auditService->log(
                 instance: $instance,
                 action: 'rejected',
@@ -243,6 +211,9 @@ class WorkflowEngine
                 taskId: $task->id,
                 comment: $comment,
             );
+
+            // Siblings of the rejected step must not stay actionable
+            $this->expirePendingTasks($instance);
 
             // Handle rejection routing
             $this->handleRejection($instance, $task, $tenantId);
@@ -325,7 +296,7 @@ class WorkflowEngine
     /**
      * Get pending tasks for an approver.
      */
-    public function getPendingTasks(string $actorType, string $actorId, ?string $tenantId = null): \Illuminate\Database\Eloquent\Collection
+    public function getPendingTasks(string $actorType, string $actorId, ?string $tenantId = null): Collection
     {
         return ApprovalTask::pending()
             ->where('assignee_type', $actorType)
@@ -339,6 +310,51 @@ class WorkflowEngine
     // Internal helpers
     // ──────────────────────────────────────────────────────
 
+    /**
+     * Lock the instance row first (serializes every action on one request so
+     * step-completion counts cannot race), then the task, and verify the task
+     * is actionable in the current round.
+     *
+     * @return array{0: ?ApprovalTask, 1: ?ApprovalInstance, 2: ?ApprovalTask} [task, instance, idempotent replay]
+     */
+    protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId): array
+    {
+        $instanceId = ApprovalTask::where('id', $taskId)->value('instance_id');
+        if (! $instanceId) {
+            throw (new ModelNotFoundException)->setModel(ApprovalTask::class, [$taskId]);
+        }
+
+        $instance = ApprovalInstance::where('id', $instanceId)->lockForUpdate()->firstOrFail();
+
+        // Idempotency check (scoped to instance to match DB unique constraint)
+        if ($idempotencyKey && ($existing = $this->findByIdempotencyKey($idempotencyKey, $tenantId, $instanceId))) {
+            return [null, null, $existing];
+        }
+
+        $task = ApprovalTask::where('id', $taskId)->lockForUpdate()->firstOrFail();
+
+        if ($task->state !== 'pending') {
+            throw new \RuntimeException("Task {$taskId} is not pending (current state: {$task->state})");
+        }
+
+        if (! $instance->isPending() || $task->step_id !== $instance->current_step_id) {
+            throw new \RuntimeException("Task {$taskId} is no longer actionable");
+        }
+
+        return [$task, $instance, null];
+    }
+
+    /**
+     * Expire every still-pending task of the instance (on step completion or rejection),
+     * so tasks from a finished round can never be acted on or counted later.
+     */
+    protected function expirePendingTasks(ApprovalInstance $instance): void
+    {
+        ApprovalTask::where('instance_id', $instance->id)
+            ->where('state', 'pending')
+            ->update(['state' => 'expired', 'acted_at' => now()]);
+    }
+
     protected function createTasksForStep(ApprovalInstance $instance, ApprovalWorkflowStep $step, ?string $tenantId): void
     {
         $resolverKey = $step->resolver_key;
@@ -350,6 +366,31 @@ class WorkflowEngine
 
         $resolver = app($resolvers[$resolverKey]);
         $approvers = $resolver->resolve($step->resolver_params ?? [], $tenantId);
+
+        // The requester never gets a task on their own request (unless allow_self_approval)
+        $eligible = array_values(array_filter(
+            $approvers,
+            fn ($a) => ! $this->authorizationService->isSelfApproval($instance, (string) $a['type'], (string) $a['id'])
+        ));
+        if ($approvers && ! $eligible) {
+            $fallback = config('approval-flow.fallback_approver');
+            if (is_array($fallback) && isset($fallback['type'], $fallback['id'])
+                && ! $this->authorizationService->isSelfApproval($instance, (string) $fallback['type'], (string) $fallback['id'])) {
+                $eligible = [['type' => (string) $fallback['type'], 'id' => (string) $fallback['id']]];
+            } else {
+                // Don't throw: that would roll back the approval that advanced here and trap the request.
+                // It stays pending without tasks (cancellable) and someone is told.
+                $this->auditService->log(
+                    instance: $instance,
+                    action: 'needs_attention',
+                    statusFrom: $instance->state,
+                    statusTo: $instance->state,
+                    comment: "No eligible approver for step '{$step->name}': the requester is its only approver",
+                );
+                $this->enqueueOutbox($instance, 'approval.needs_attention', $tenantId);
+            }
+        }
+        $approvers = $eligible;
 
         foreach ($approvers as $approver) {
             ApprovalTask::create([
@@ -365,6 +406,12 @@ class WorkflowEngine
         }
     }
 
+    /**
+     * Called under the instance lock right after a task of the current step was approved.
+     * Pending tasks of earlier rounds are always expired on transitions, so only the
+     * current round is looked at: "any" is complete with this approval, "all" when
+     * nothing in the step is still pending.
+     */
     protected function isStepComplete(ApprovalInstance $instance): bool
     {
         $currentStep = $instance->currentStep;
@@ -372,23 +419,14 @@ class WorkflowEngine
             return false;
         }
 
-        $pendingTasks = ApprovalTask::where('instance_id', $instance->id)
-            ->where('step_id', $currentStep->id)
-            ->where('state', 'pending')
-            ->count();
-
         if ($currentStep->approval_type === 'any') {
-            // Any one approver is enough — check if at least one approved
-            $approvedCount = ApprovalTask::where('instance_id', $instance->id)
-                ->where('step_id', $currentStep->id)
-                ->where('state', 'approved')
-                ->count();
-
-            return $approvedCount > 0;
+            return true;
         }
 
-        // All approvers must approve
-        return $pendingTasks === 0;
+        return ! ApprovalTask::where('instance_id', $instance->id)
+            ->where('step_id', $currentStep->id)
+            ->where('state', 'pending')
+            ->exists();
     }
 
     protected function getNextStep(ApprovalInstance $instance): ?ApprovalWorkflowStep
@@ -482,7 +520,7 @@ class WorkflowEngine
             return;
         }
 
-        $step = ApprovalWorkflowStep::find($stepId);
+        $step = ApprovalWorkflowStep::where('workflow_id', $instance->workflow_id)->find($stepId);
         if (! $step) {
             $this->rejectToDraft($instance);
 
@@ -514,7 +552,7 @@ class WorkflowEngine
         $instance->refresh();
     }
 
-    protected function calculateDueDate(ApprovalWorkflowStep $step): ?\Carbon\Carbon
+    protected function calculateDueDate(ApprovalWorkflowStep $step): ?Carbon
     {
         $slaRule = $step->slaRules()->where('is_active', true)->orderBy('priority')->first();
 
@@ -532,13 +570,42 @@ class WorkflowEngine
             ->first();
     }
 
+    /**
+     * A caller-supplied workflow must be active and belong to the caller's tenant
+     * (or be a system workflow); a supplied rule must belong to the same tenant and
+     * module and point at that workflow.
+     */
+    protected function resolveRequestedWorkflow(string $module, string $workflowId, ?string $ruleId, ?string $tenantId): ApprovalWorkflow
+    {
+        $workflow = ApprovalWorkflow::active()
+            ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id'))
+            ->find($workflowId);
+
+        if (! $workflow) {
+            throw new UnauthorizedActionException('Workflow not found for this tenant or not active', 422);
+        }
+
+        if ($ruleId !== null) {
+            $rule = ApprovalRule::where('id', $ruleId)
+                ->where('module', $module)
+                ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId))
+                ->first();
+
+            if (! $rule || (string) $rule->workflow_id !== (string) $workflow->id) {
+                throw new UnauthorizedActionException('Rule does not match this module, tenant or workflow', 422);
+            }
+        }
+
+        return $workflow;
+    }
+
     protected function resolveDefaultWorkflow(string $module, ?string $tenantId): ApprovalWorkflow
     {
         // 1. Try to find a workflow explicitly linked via a rule for this module
-        $ruleLinked = \ESolution\ApprovalFlow\Models\ApprovalRule::where('module', $module)
+        $ruleLinked = ApprovalRule::where('module', $module)
             ->where('status', 'active')
             ->whereNotNull('workflow_id')
-            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId), fn ($q) => $q->whereNull('tenant_id'))
             ->orderBy('priority')
             ->first();
 

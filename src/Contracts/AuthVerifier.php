@@ -19,7 +19,10 @@ interface AuthVerifier
      *
      * @param  string  $challengeId  The challenge identifier
      * @param  string  $response  The authentication response (e.g., password)
+     * @param  string  $actorType  Must match the actor the challenge was created for
+     * @param  string  $actorId  Must match the actor the challenge was created for
+     * @param  string  $payloadHash  Must match the payload hash the challenge was created for
      * @return bool True if verification succeeds
      */
-    public function verify(string $challengeId, string $response): bool;
+    public function verify(string $challengeId, string $response, string $actorType, string $actorId, string $payloadHash): bool;
 }
