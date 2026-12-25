@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Security
 - Instant approval requires `Approval.Requests.InstantApprove` or approver authority on every remaining step, and updates the host model status.
-- `POST /api/approval/submit` resolves the workflow server-side; `WorkflowEngine::submit()` validates a supplied workflow/rule against tenant, status and module.
+- `POST /api/approval/submit` resolves the workflow server-side, evaluating rules against data loaded from the registered, tenant-owned approvable model (`approvable_types`, `ProvidesApprovalData`), never client `data`; `WorkflowEngine::submit()` validates a supplied workflow/rule against tenant, status and module.
 - Self-approval blocked by default (`allow_self_approval`): no task for the requester, no acting on own request, no delegation to the requester.
 - Routes default to `['api', 'auth:api']`; admin routes require `Approval.*` permissions; admin tenant comes from the `IdentityResolver`, not `X-Tenant`.
 - Admin audit verification is scoped to the caller's tenant; null-tenant admin queries no longer list every tenant's rows.

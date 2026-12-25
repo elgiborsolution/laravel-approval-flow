@@ -388,12 +388,13 @@ curl -X POST http://your-app/api/approval/submit \
     "approvable_type": "App\\Models\\PurchaseOrder",
     "approvable_id": "po-uuid-here",
     "action": "create",
-    "data": { "amount": 50000000 },
     "metadata": { "requested_by": "John Doe" }
   }'
 ```
 
-The workflow is resolved server-side: with `action` the rules are evaluated (as in `/check`), otherwise the module's default workflow is used. `workflow_id` / `rule_id` in the request body are ignored. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
+The workflow is resolved server-side: with `action`, the rules are evaluated against data loaded from the approvable model itself (client `data` is ignored for routing; put notes in `metadata`), otherwise the module's default workflow is used. `workflow_id` / `rule_id` in the request body are ignored.
+
+For rule routing, register the model in `approvable_types` (alias => class; morph-map aliases also work). The model is loaded by id and must belong to the caller's tenant when it has a `tenant_id`. Implement `ESolution\ApprovalFlow\Contracts\ProvidesApprovalData` (`approvalData()`, `approvalDetailData()`) to choose the routing fields; otherwise the model's attributes are used. Code calling `WorkflowEngine::submit()` directly may still pass a `workflowId` / `ruleId`; they must be active, belong to the caller's tenant (or be system-level), and a rule must match the module and point at that workflow.
 
 ### 6. Approve or Reject
 
@@ -498,7 +499,7 @@ All routes are prefixed with `/api/approval` and use configured middleware.
 | Method | Endpoint | Description | Request Body |
 |---|---|---|---|
 | `POST` | `/check` | Check if action needs approval | `module`, `action`, `data?`, `detail_data?` |
-| `POST` | `/submit` | Submit new approval request (workflow resolved server-side) | `module`, `approvable_type`, `approvable_id`, `action?`, `data?`, `detail_data?`, `metadata?` |
+| `POST` | `/submit` | Submit new approval request (workflow resolved server-side) | `module`, `approvable_type`, `approvable_id`, `action?`, `metadata?` |
 | `GET` | `/pending` | List pending tasks for current user | — |
 | `POST` | `/{instanceId}/approve` | Approve a task | `task_id`, `comment?` |
 | `POST` | `/{instanceId}/reject` | Reject a task | `task_id`, `comment?` |
@@ -1181,7 +1182,7 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 - **Routes require auth by default:** `api_middleware` and `admin_middleware` default to `['api', 'auth:api']`. Set your guard in the published config if you use another one.
 - **Admin permissions:** every admin route now requires a permission (see [Permissions](#permissions)). Create them and grant them to admin roles before deploying.
 - **Tenant from the user:** the admin API and `RequireTenant` no longer read `X-Tenant`; the tenant comes from your `IdentityResolver`. Users without a resolvable tenant get 403 on tenant-required routes.
-- **`POST /api/approval/submit` ignores `workflow_id` / `rule_id`.** Send `action` + `data` to route by rules. `WorkflowEngine::submit()` still accepts them but rejects workflows/rules from another tenant, inactive workflows, and rule/workflow/module mismatches (HTTP 422).
+- **`POST /api/approval/submit` ignores `workflow_id` / `rule_id`.** Send `action` to route by rules; routing data comes from the approvable model (register it in `approvable_types`, optionally implement `ProvidesApprovalData`). Client `data` is not used. `WorkflowEngine::submit()` still accepts them but rejects workflows/rules from another tenant, inactive workflows, and rule/workflow/module mismatches (HTTP 422).
 - **No self-approval by default** (`allow_self_approval => false`): the requester gets no task, cannot act on or be delegated a task of their own request. A step whose only approver is the requester makes submit fail.
 - **Instant approval** is limited to `Approval.Requests.InstantApprove` holders or approvers of every remaining step, and now sets the host model status to `approved`.
 - **State machine:** when an `any` step completes, or any task is rejected, the remaining pending tasks of the request are set to `expired`. Tasks of a step the request has left can no longer be approved/rejected.

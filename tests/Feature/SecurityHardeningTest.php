@@ -7,6 +7,7 @@ use ESolution\ApprovalFlow\Contracts\AuthVerifier;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
+use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
@@ -44,6 +45,8 @@ class SecurityHardeningTest extends TestCase
         Schema::create('test_docs', function (Blueprint $t) {
             $t->string('id')->primary();
             $t->string('status_txt')->nullable();
+            $t->string('tenant_id')->nullable();
+            $t->integer('amount')->default(0);
             $t->timestamps();
         });
     }
@@ -153,6 +156,48 @@ class SecurityHardeningTest extends TestCase
 
         $response->assertStatus(201);
         $this->assertSame($strong->id, $response->json('data.workflow_id'));
+    }
+
+    protected function rule(ApprovalWorkflow $wf, int $priority, string $type, array $conditions): void
+    {
+        ApprovalRule::create([
+            'id' => Str::uuid()->toString(), 'module' => 'invoices', 'slug' => "r{$priority}", 'name' => "r{$priority}",
+            'condition_type' => $type, 'conditions' => $conditions, 'workflow_id' => $wf->id,
+            'status' => 'active', 'priority' => $priority,
+        ]);
+    }
+
+    public function test_submit_routes_on_server_side_model_data_not_client_data(): void
+    {
+        config(['approval-flow.approvable_types' => ['doc' => TestDoc::class], 'approval-flow.default_mode' => 'regular']);
+        $strong = $this->workflow([['any', ['a']], ['any', ['b']]], 'strong');
+        $weak = $this->workflow([['any', ['a']]], 'weak');
+        $this->rule($strong, 1, 'field', ['field' => 'amount', 'operator' => '>', 'value' => 1000]);
+        $this->rule($weak, 2, 'action', ['action' => 'create']);
+        $doc = TestDoc::create(['id' => Str::uuid()->toString(), 'amount' => 5000]);
+        $this->identity->id = 'req';
+
+        $response = $this->postJson('/api/approval/submit', [
+            'module' => 'invoices', 'approvable_type' => 'doc', 'approvable_id' => $doc->id,
+            'action' => 'create', 'data' => ['amount' => 1],
+        ]);
+
+        $response->assertStatus(201);
+        $this->assertSame($strong->id, $response->json('data.workflow_id'));
+    }
+
+    public function test_submit_rule_routing_rejects_unregistered_type_and_foreign_tenant_model(): void
+    {
+        $this->workflow([['any', ['a']]]);
+        $doc = TestDoc::create(['id' => Str::uuid()->toString(), 'tenant_id' => 'tenant-b']);
+        $this->identity->id = 'req';
+        $this->identity->tenant = 'tenant-a';
+        $payload = ['module' => 'invoices', 'approvable_type' => TestDoc::class, 'approvable_id' => $doc->id, 'action' => 'create'];
+
+        $this->postJson('/api/approval/submit', $payload)->assertStatus(422);
+
+        config(['approval-flow.approvable_types' => ['doc' => TestDoc::class]]);
+        $this->postJson('/api/approval/submit', $payload)->assertStatus(404);
     }
 
     // ── 3. Self-approval ─────────────────────────────────────

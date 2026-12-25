@@ -3,11 +3,14 @@
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Contracts\ProvidesApprovalData;
 use ESolution\ApprovalFlow\Services\AuditService;
 use ESolution\ApprovalFlow\Services\AuthorizationService;
 use ESolution\ApprovalFlow\Services\DelegationService;
 use ESolution\ApprovalFlow\Services\InstantApprovalService;
 use ESolution\ApprovalFlow\Services\WorkflowEngine;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -53,9 +56,10 @@ class ApprovalController extends Controller
      * POST /api/approval/submit
      * Start a new approval workflow.
      *
-     * The workflow is resolved server-side (rules for module/action/data, else the
-     * module default). Client-supplied workflow_id / rule_id are ignored so a
-     * requester cannot pick a weaker workflow.
+     * The workflow is resolved server-side: with `action`, rules are evaluated
+     * against data loaded from the approvable model itself (never the client
+     * `data`); otherwise the module default is used. Client-supplied
+     * workflow_id / rule_id are ignored so a requester cannot pick a weaker workflow.
      */
     public function submit(Request $request): JsonResponse
     {
@@ -64,8 +68,6 @@ class ApprovalController extends Controller
             'approvable_type' => 'required|string',
             'approvable_id' => 'required|string',
             'action' => 'nullable|string',
-            'data' => 'nullable|array',
-            'detail_data' => 'nullable|array',
             'metadata' => 'nullable|array',
         ]);
 
@@ -73,11 +75,13 @@ class ApprovalController extends Controller
 
         $workflowId = $ruleId = null;
         if ($request->filled('action')) {
+            [$data, $detailData] = $this->routingData($request->input('approvable_type'), $request->input('approvable_id'), $tenantId);
+
             $check = $this->workflowEngine->checkApprovalRequired(
                 module: $request->input('module'),
                 action: $request->input('action'),
-                data: $request->input('data', []),
-                detailData: $request->input('detail_data', []),
+                data: $data,
+                detailData: $detailData,
                 tenantId: $tenantId,
             );
             if ($check['required'] ?? false) {
@@ -97,6 +101,31 @@ class ApprovalController extends Controller
         );
 
         return response()->json(['data' => $instance], 201);
+    }
+
+    /**
+     * Load the registered, tenant-owned approvable and return [data, detailData] for rule routing.
+     *
+     * @return array{0: array, 1: array}
+     */
+    protected function routingData(string $type, string $id, ?string $tenantId): array
+    {
+        $types = (array) config('approval-flow.approvable_types', []);
+        $class = $types[$type] ?? (in_array($type, $types, true) ? $type : Relation::getMorphedModel($type));
+
+        if (! $class || ! is_subclass_of($class, Model::class)) {
+            abort(422, 'approvable_type is not registered for rule routing');
+        }
+
+        $model = $class::find($id);
+        $owner = $model?->getAttributes()['tenant_id'] ?? null;
+        if (! $model || ($owner !== null && (string) $owner !== (string) $tenantId)) {
+            abort(404, 'Approvable not found');
+        }
+
+        return $model instanceof ProvidesApprovalData
+            ? [$model->approvalData(), $model->approvalDetailData()]
+            : [$model->attributesToArray(), []];
     }
 
     /**

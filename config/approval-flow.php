@@ -111,6 +111,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Approvable Types
+    |--------------------------------------------------------------------------
+    |
+    | Models that may be submitted with rule routing over HTTP (alias => class).
+    | Routing data is loaded server-side from the model (ProvidesApprovalData,
+    | else its attributes); client-sent `data` is never used for routing.
+    | Morph-map aliases are accepted too.
+    |
+    | Example: ['purchase-order' => App\Models\PurchaseOrder::class]
+    |
+    */
+    'approvable_types' => [],
+
+    /*
+    |--------------------------------------------------------------------------
     | Permissions (Module.Resource.Action)
     |--------------------------------------------------------------------------
     |
