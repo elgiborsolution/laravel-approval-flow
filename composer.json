@@ -19,6 +19,7 @@
         "ramsey/uuid": "^4.7"
     },
     "require-dev": {
+        "dedoc/scramble": "^0.13",
         "laravel/pint": "^1.25",
         "orchestra/testbench": "^10.0|^11.0",
         "phpunit/phpunit": "^11.0|^12.0"
@@ -35,7 +36,13 @@
     },
     "scripts": {
         "test": "phpunit",
-        "format": "pint"
+        "format": "pint",
+        "openapi": "php tools/openapi.php",
+        "openapi:check": "php tools/openapi.php --check"
+    },
+    "scripts-descriptions": {
+        "openapi": "Regenerate docs/openapi.json",
+        "openapi:check": "Fail if docs/openapi.json is out of date"
     },
     "extra": {
         "laravel": {

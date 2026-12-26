@@ -2,6 +2,7 @@
 
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
+use Dedoc\Scramble\Attributes\HeaderParameter;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Contracts\ProvidesApprovalData;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
@@ -125,6 +126,7 @@ class ApprovalController extends Controller
      *
      * Authorization: enforced at service layer (WorkflowEngine::approve).
      */
+    #[HeaderParameter('X-Idempotency-Key', 'Optional. A retry with the same key within 24h returns the original result instead of acting twice.')]
     public function approve(Request $request, string $instanceId): JsonResponse
     {
         $request->validate([
@@ -157,6 +159,7 @@ class ApprovalController extends Controller
      *
      * Authorization: enforced at service layer (WorkflowEngine::reject).
      */
+    #[HeaderParameter('X-Idempotency-Key', 'Optional. A retry with the same key within 24h returns the original result instead of acting twice.')]
     public function reject(Request $request, string $instanceId): JsonResponse
     {
         $request->validate([
@@ -284,6 +287,8 @@ class ApprovalController extends Controller
      * Request an instant approval challenge.
      *
      * Authorization: enforced at service layer (InstantApprovalService::requestChallenge).
+     * Requires `Approval.Requests.InstantApprove` (approval-flow.permissions.instant_approve),
+     * or being an approver on every remaining step.
      */
     public function instantChallenge(Request $request, string $instanceId): JsonResponse
     {
@@ -305,6 +310,8 @@ class ApprovalController extends Controller
      * Verify instant approval challenge and approve.
      *
      * Authorization: enforced at service layer (InstantApprovalService::instantApprove).
+     * Requires `Approval.Requests.InstantApprove` (approval-flow.permissions.instant_approve),
+     * or being an approver on every remaining step.
      */
     public function instantVerify(Request $request, string $instanceId): JsonResponse
     {

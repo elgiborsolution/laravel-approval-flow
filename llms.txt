@@ -12,6 +12,7 @@
 - [AGENTS.md](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/AGENTS.md): concise reference and invariants for agents
 - [Config](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/config/approval-flow.php): all configuration keys with comments
 - [Routes](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/routes/api.php): route definitions and middleware
+- [OpenAPI](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/docs/openapi.json): OpenAPI 3.1 spec of every route with request/response schemas and required permission (`x-permission`)
 
 ## Optional
 
