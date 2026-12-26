@@ -2,7 +2,7 @@
 
 [![PHP](https://img.shields.io/badge/PHP-8.3%2B-blue)](https://php.net)
 [![Laravel](https://img.shields.io/badge/Laravel-11%20%7C%2012-red)](https://laravel.com)
-[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
 **Enterprise-grade, database-driven approval workflow engine for Laravel.**
 
@@ -1260,4 +1260,4 @@ Format code:
 
 ## License
 
-This package is open-sourced software licensed under the [MIT License](LICENSE).
+This package is open-sourced software licensed under the [Apache License 2.0](LICENSE).

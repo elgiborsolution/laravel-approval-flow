@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.2.2] - 2026-12-26
+
+### Changed
+- License is Apache-2.0 everywhere: `composer.json` and the LICENSE file now agree.
+
 ## [1.2.1] - 2026-12-26
 
 ### Documentation
