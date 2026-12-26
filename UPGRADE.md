@@ -2,7 +2,7 @@
 
 ## From 1.x to 2.0
 
-Requires elgibor-solution/laravel-support ^1.1 (from Packagist), PHP ^8.3, Laravel 12 or 13.
+Requires elgibor-solution/laravel-support ^1.1, PHP ^8.3, Laravel 12 or 13.
 
 Customized removed keys throw `LegacyConfigException` until they are moved: on HTTP requests, in queue workers,
 scheduled commands (`approval:process-outbox`, `approval:check-sla`), `route:cache`/`optimize`/`config:cache` and
