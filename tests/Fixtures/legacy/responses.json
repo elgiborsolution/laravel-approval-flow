@@ -1,0 +1,162 @@
+{
+    "unauthenticated_401": {
+        "status": 401,
+        "body": "{\"error\":\"Authentication required\",\"message\":\"Authentication required. The identity resolver could not determine your identity.\"}"
+    },
+    "tenant_required_403": {
+        "status": 403,
+        "body": "{\"error\":\"Tenant context required\",\"message\":\"This endpoint requires a tenant, and none could be resolved for the authenticated user.\"}"
+    },
+    "admin_tenant_required_403": {
+        "status": 403,
+        "body": "{\"error\":\"Tenant context required\",\"message\":\"This endpoint requires a tenant, and none could be resolved for the authenticated user.\"}"
+    },
+    "check_200": {
+        "status": 200,
+        "body": "{\"data\":{\"required\":false,\"mode\":\"none\"}}"
+    },
+    "check_422": {
+        "status": 422,
+        "body": "{\"message\":\"The module field is required. (and 1 more error)\",\"errors\":{\"module\":[\"The module field is required.\"],\"action\":[\"The action field is required.\"]}}"
+    },
+    "submit_201": {
+        "status": 201,
+        "body": "{\"data\":{\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000005\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"pending\",\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"id\":\"00000000-0000-4000-8000-000000000007\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"created_at\":\"2026-12-01T10:00:00.000000Z\"}}"
+    },
+    "submit_422_unregistered": {
+        "status": 422,
+        "body": "{\n    \"message\": \"approvable_type is not registered\"\n}"
+    },
+    "submit_404": {
+        "status": 404,
+        "body": "{\n    \"message\": \"Approvable not found\"\n}"
+    },
+    "submit_422_validation": {
+        "status": 422,
+        "body": "{\"message\":\"The approvable type field is required. (and 1 more error)\",\"errors\":{\"approvable_type\":[\"The approvable type field is required.\"],\"approvable_id\":[\"The approvable id field is required.\"]}}"
+    },
+    "status_200": {
+        "status": 200,
+        "body": "{\"data\":{\"instance_id\":\"00000000-0000-4000-8000-000000000007\",\"state\":\"pending\",\"workflow\":\"Golden\",\"current_step\":\"Approve\",\"version\":1,\"tasks\":[{\"id\":\"00000000-0000-4000-8000-000000000009\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"state\":\"pending\",\"acted_at\":null}]}}"
+    },
+    "history_200": {
+        "status": 200,
+        "body": "{\"data\":{\"valid\":true,\"count\":1,\"errors\":[]}}"
+    },
+    "pending_200": {
+        "status": 200,
+        "body": "{\"data\":[{\"id\":\"00000000-0000-4000-8000-000000000009\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000007\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"pending\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":null,\"comment\":null,\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\",\"instance\":{\"id\":\"00000000-0000-4000-8000-000000000007\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000005\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"pending\",\"version\":1,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":\"t1:ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice:00000000-0000-4000-8000-000000000005\"},\"step\":{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}},{\"id\":\"00000000-0000-4000-8000-000000000018\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000016\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"pending\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":null,\"comment\":null,\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\",\"instance\":{\"id\":\"00000000-0000-4000-8000-000000000016\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000014\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"pending\",\"version\":1,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":\"t1:ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice:00000000-0000-4000-8000-000000000014\"},\"step\":{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}},{\"id\":\"00000000-0000-4000-8000-000000000027\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000025\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"pending\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":null,\"comment\":null,\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\",\"instance\":{\"id\":\"00000000-0000-4000-8000-000000000025\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000023\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"pending\",\"version\":1,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":\"t1:ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice:00000000-0000-4000-8000-000000000023\"},\"step\":{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}},{\"id\":\"00000000-0000-4000-8000-000000000036\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000034\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"pending\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":null,\"comment\":null,\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\",\"instance\":{\"id\":\"00000000-0000-4000-8000-000000000034\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000032\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"pending\",\"version\":1,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":\"t1:ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice:00000000-0000-4000-8000-000000000032\"},\"step\":{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}}]}"
+    },
+    "approve_422_task_mismatch": {
+        "status": 422,
+        "body": "{\"error\":\"Unauthorized\",\"message\":\"Task does not belong to this approval instance.\"}"
+    },
+    "approve_422_validation": {
+        "status": 422,
+        "body": "{\"message\":\"The task id field is required.\",\"errors\":{\"task_id\":[\"The task id field is required.\"]}}"
+    },
+    "approve_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000009\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000007\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"approved\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":\"2026-12-01T10:00:00.000000Z\",\"comment\":\"ok\",\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\"}}"
+    },
+    "reject_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000018\",\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000016\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"approver\",\"original_assignee_type\":null,\"original_assignee_id\":null,\"state\":\"rejected\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":\"2026-12-01T10:00:00.000000Z\",\"comment\":\"no\",\"metadata\":null,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"tenant_key_idem\":\"t1\"}}"
+    },
+    "delegate_422_unknown": {
+        "status": 422,
+        "body": "{\"error\":\"Unauthorized\",\"message\":\"Delegate not found.\"}"
+    },
+    "delegate_200": {
+        "status": 200,
+        "body": "{\"data\":{\"tenant_id\":\"t1\",\"instance_id\":\"00000000-0000-4000-8000-000000000025\",\"step_id\":\"00000000-0000-4000-8000-000000000002\",\"assignee_type\":\"user\",\"assignee_id\":\"delegate\",\"original_assignee_type\":\"user\",\"original_assignee_id\":\"approver\",\"state\":\"pending\",\"version\":1,\"idempotency_key\":null,\"idempotency_expires_at\":null,\"due_at\":null,\"acted_at\":null,\"comment\":null,\"metadata\":null,\"id\":\"00000000-0000-4000-8000-000000000047\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"step\":{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}}}"
+    },
+    "challenge_200": {
+        "status": 200,
+        "body": "{\"data\":{\"challenge_id\":\"00000000-0000-4000-8000-000000000051\",\"expires_at\":\"2026-12-01T10:05:00+00:00\"}}"
+    },
+    "verify_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000034\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000032\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":null,\"state\":\"approved\",\"version\":2,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":null}}"
+    },
+    "status_403_foreign": {
+        "status": 403,
+        "body": "{\"error\":\"Unauthorized\",\"message\":\"You are not authorized to read this approval instance.\"}"
+    },
+    "cancel_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000025\",\"tenant_id\":\"t1\",\"approvable_type\":\"ESolution\\\\ApprovalFlow\\\\Tests\\\\Feature\\\\GoldenInvoice\",\"approvable_id\":\"00000000-0000-4000-8000-000000000023\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"rule_id\":null,\"current_step_id\":\"00000000-0000-4000-8000-000000000002\",\"state\":\"cancelled\",\"version\":2,\"is_skeleton\":false,\"submitted_by_type\":\"user\",\"submitted_by_id\":\"requester\",\"metadata\":[],\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"pending_guard\":null}}"
+    },
+    "settings_get_200": {
+        "status": 200,
+        "body": "{\"data\":{\"mode\":\"none\"}}"
+    },
+    "settings_put_200": {
+        "status": 200,
+        "body": "{\"message\":\"Setting updated\"}"
+    },
+    "settings_put_422": {
+        "status": 422,
+        "body": "{\"message\":\"The key field is required. (and 1 more error)\",\"errors\":{\"key\":[\"The key field is required.\"],\"value\":[\"The value field is required.\"]}}"
+    },
+    "workflows_list_200": {
+        "status": 200,
+        "body": "{\"current_page\":1,\"data\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"tenant_id\":\"t1\",\"slug\":\"golden\",\"name\":\"Golden\",\"description\":null,\"status\":\"active\",\"version\":1,\"rejection_target\":\"draft\",\"rejection_step_id\":null,\"tenant_key\":\"t1\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"steps\":[{\"id\":\"00000000-0000-4000-8000-000000000002\",\"workflow_id\":\"00000000-0000-4000-8000-000000000001\",\"order\":1,\"name\":\"Approve\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}]}],\"first_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/workflows?page=1\",\"from\":1,\"last_page\":1,\"last_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/workflows?page=1\",\"links\":[{\"url\":null,\"label\":\"&laquo; Previous\",\"page\":null,\"active\":false},{\"url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/workflows?page=1\",\"label\":\"1\",\"page\":1,\"active\":true},{\"url\":null,\"label\":\"Next &raquo;\",\"page\":null,\"active\":false}],\"next_page_url\":null,\"path\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/workflows\",\"per_page\":20,\"prev_page_url\":null,\"to\":1,\"total\":1}"
+    },
+    "workflow_create_201": {
+        "status": 201,
+        "body": "{\"data\":{\"tenant_id\":\"t1\",\"slug\":\"po\",\"name\":\"PO\",\"description\":null,\"status\":\"draft\",\"rejection_target\":\"draft\",\"rejection_step_id\":null,\"id\":\"00000000-0000-4000-8000-000000000060\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"steps\":[{\"id\":\"00000000-0000-4000-8000-000000000062\",\"workflow_id\":\"00000000-0000-4000-8000-000000000060\",\"order\":1,\"name\":\"Manager\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}]}}"
+    },
+    "workflow_show_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000060\",\"tenant_id\":\"t1\",\"slug\":\"po\",\"name\":\"PO\",\"description\":null,\"status\":\"draft\",\"version\":1,\"rejection_target\":\"draft\",\"rejection_step_id\":null,\"tenant_key\":\"t1\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"steps\":[{\"id\":\"00000000-0000-4000-8000-000000000062\",\"workflow_id\":\"00000000-0000-4000-8000-000000000060\",\"order\":1,\"name\":\"Manager\",\"description\":null,\"resolver_key\":\"golden\",\"resolver_params\":null,\"approval_type\":\"any\",\"can_delegate\":true,\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"sla_rules\":[]}]}}"
+    },
+    "workflow_show_404": {
+        "status": 404,
+        "body": "{\n    \"message\": \"No query results for model [ESolution\\\\ApprovalFlow\\\\Models\\\\ApprovalWorkflow] 00000000-0000-4000-8000-000000000003\"\n}"
+    },
+    "workflow_publish_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000060\",\"tenant_id\":\"t1\",\"slug\":\"po\",\"name\":\"PO\",\"description\":null,\"status\":\"active\",\"version\":1,\"rejection_target\":\"draft\",\"rejection_step_id\":null,\"tenant_key\":\"t1\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}}"
+    },
+    "workflow_publish_422": {
+        "status": 422,
+        "body": "{\"error\":\"Only draft workflows can be published\"}"
+    },
+    "rule_create_403_foreign_workflow": {
+        "status": 403,
+        "body": "{\"error\":\"Workflow does not belong to this tenant\"}"
+    },
+    "rule_create_201": {
+        "status": 201,
+        "body": "{\"data\":{\"tenant_id\":\"t1\",\"module\":\"invoices\",\"slug\":\"big\",\"name\":\"Big\",\"condition_type\":\"action\",\"conditions\":[\"create\"],\"workflow_id\":\"00000000-0000-4000-8000-000000000060\",\"status\":\"draft\",\"priority\":100,\"id\":\"00000000-0000-4000-8000-000000000064\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"created_at\":\"2026-12-01T10:00:00.000000Z\"}}"
+    },
+    "rules_list_200": {
+        "status": 200,
+        "body": "{\"current_page\":1,\"data\":[{\"id\":\"00000000-0000-4000-8000-000000000064\",\"tenant_id\":\"t1\",\"module\":\"invoices\",\"slug\":\"big\",\"name\":\"Big\",\"description\":null,\"condition_type\":\"action\",\"conditions\":[\"create\"],\"workflow_id\":\"00000000-0000-4000-8000-000000000060\",\"status\":\"draft\",\"version\":1,\"priority\":100,\"tenant_key\":\"t1\",\"module_key\":\"invoices\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\",\"workflow\":{\"id\":\"00000000-0000-4000-8000-000000000060\",\"tenant_id\":\"t1\",\"slug\":\"po\",\"name\":\"PO\",\"description\":null,\"status\":\"active\",\"version\":1,\"rejection_target\":\"draft\",\"rejection_step_id\":null,\"tenant_key\":\"t1\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}}],\"first_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/rules?page=1\",\"from\":1,\"last_page\":1,\"last_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/rules?page=1\",\"links\":[{\"url\":null,\"label\":\"&laquo; Previous\",\"page\":null,\"active\":false},{\"url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/rules?page=1\",\"label\":\"1\",\"page\":1,\"active\":true},{\"url\":null,\"label\":\"Next &raquo;\",\"page\":null,\"active\":false}],\"next_page_url\":null,\"path\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/rules\",\"per_page\":20,\"prev_page_url\":null,\"to\":1,\"total\":1}"
+    },
+    "rule_activate_200": {
+        "status": 200,
+        "body": "{\"data\":{\"id\":\"00000000-0000-4000-8000-000000000064\",\"tenant_id\":\"t1\",\"module\":\"invoices\",\"slug\":\"big\",\"name\":\"Big\",\"description\":null,\"condition_type\":\"action\",\"conditions\":[\"create\"],\"workflow_id\":\"00000000-0000-4000-8000-000000000060\",\"status\":\"active\",\"version\":1,\"priority\":100,\"tenant_key\":\"t1\",\"module_key\":\"invoices\",\"created_at\":\"2026-12-01T10:00:00.000000Z\",\"updated_at\":\"2026-12-01T10:00:00.000000Z\"}}"
+    },
+    "rule_activate_422": {
+        "status": 422,
+        "body": "{\"error\":\"Only draft rules can be activated\"}"
+    },
+    "metrics_200": {
+        "status": 200,
+        "body": "{\"data\":[]}"
+    },
+    "audit_verify_200": {
+        "status": 200,
+        "body": "{\"data\":{\"valid\":true,\"count\":2,\"errors\":[]}}"
+    },
+    "audit_verify_422": {
+        "status": 422,
+        "body": "{\"message\":\"The instance id field is required.\",\"errors\":{\"instance_id\":[\"The instance id field is required.\"]}}"
+    },
+    "checkpoints_200": {
+        "status": 200,
+        "body": "{\"current_page\":1,\"data\":[],\"first_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/audit\\/checkpoints?page=1\",\"from\":null,\"last_page\":1,\"last_page_url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/audit\\/checkpoints?page=1\",\"links\":[{\"url\":null,\"label\":\"&laquo; Previous\",\"page\":null,\"active\":false},{\"url\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/audit\\/checkpoints?page=1\",\"label\":\"1\",\"page\":1,\"active\":true},{\"url\":null,\"label\":\"Next &raquo;\",\"page\":null,\"active\":false}],\"next_page_url\":null,\"path\":\"http:\\/\\/localhost\\/api\\/approval-admin\\/audit\\/checkpoints\",\"per_page\":20,\"prev_page_url\":null,\"to\":null,\"total\":0}"
+    }
+}
