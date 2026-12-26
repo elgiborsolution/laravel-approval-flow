@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Added
 - `docs/openapi.json`: OpenAPI 3.1 spec of all package routes (request bodies, responses, bearer auth, required permission per operation as `x-permission`).
-- `composer openapi` (regenerate, via `tools/openapi.php` + dedoc/scramble as a dev dependency) and `composer openapi:check` (fails on drift; runs in CI).
+- `composer openapi` (regenerate, via `tools/openapi.php` + dedoc/scramble pinned as a dev dependency) and `composer openapi:check` (fails on drift; runs in CI).
 - Scramble `#[HeaderParameter]` / `#[QueryParameter]` attributes and PHPDoc summaries on controllers so the spec documents `X-Idempotency-Key` and the metrics `limit` parameter. Attributes are inert at runtime; scramble is not a runtime dependency.
 
 ## [1.1.1] - 2026-12-26

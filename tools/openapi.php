@@ -20,6 +20,7 @@ use Dedoc\Scramble\SecurityDocumentation\MiddlewareAuthSecurityStrategy;
 use Dedoc\Scramble\Support\Generator\Operation;
 use Dedoc\Scramble\Support\Generator\Parameter;
 use Dedoc\Scramble\Support\Generator\Schema;
+use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Dedoc\Scramble\Support\Generator\Types\StringType;
 use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Contracts\Console\Kernel;
@@ -62,7 +63,9 @@ $app = Application::create(
         'scramble.servers' => [],
         'scramble.info.description' => $composer['description'] ?? '',
         'scramble.info.version' => majorVersion($root.'/CHANGELOG.md'),
-        'scramble.security_strategy' => MiddlewareAuthSecurityStrategy::class,
+        'scramble.security_strategy' => [MiddlewareAuthSecurityStrategy::class, [
+            'scheme' => SecurityScheme::http('bearer')->as('bearerAuth'),
+        ]],
     ])),
     options: ['extra' => [
         'dont-discover' => ['*'],

@@ -670,7 +670,7 @@
             }
         },
         "securitySchemes": {
-            "http": {
+            "bearerAuth": {
                 "scheme": "bearer",
                 "type": "http"
             }
@@ -2807,7 +2807,7 @@
     },
     "security": [
         {
-            "http": []
+            "bearerAuth": []
         }
     ]
 }
