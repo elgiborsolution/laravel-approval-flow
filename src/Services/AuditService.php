@@ -29,44 +29,51 @@ class AuditService
         ?string $comment = null,
         array $metadata = [],
     ): ApprovalLog {
-        $algo = config('approval-flow.audit_hash_algo', 'sha256');
+        return DB::transaction(function () use ($instance, $action, $statusFrom, $statusTo, $taskId, $comment, $metadata) {
+            $algo = config('approval-flow.audit_hash_algo', 'sha256');
 
-        // Get the previous hash in the chain (for this instance)
-        $prevHash = $this->getLastHash($instance->id) ?? str_repeat('0', 64);
+            // Lock the instance row so concurrent writers read the chain tail one at a time (no fork)
+            ApprovalInstance::whereKey($instance->id)->lockForUpdate()->first(['id']);
 
-        // Build the entry hash
-        $entryHash = $this->computeHash($algo, [
-            'prev_hash' => $prevHash,
-            'instance_id' => $instance->id,
-            'action' => $action,
-            'actor_type' => $this->identityResolver?->getActorType() ?? 'system',
-            'actor_id' => $this->identityResolver?->getActorId() ?? 'system',
-            'status_from' => $statusFrom,
-            'status_to' => $statusTo,
-            'timestamp' => now()->toIso8601String(),
-        ]);
+            $last = $this->lastEntry($instance->id);
+            $prevHash = $last?->entry_hash ?? str_repeat('0', 64);
+            $now = now()->startOfSecond(); // same value hashed and stored as created_at
 
-        return ApprovalLog::create([
-            'id' => Str::uuid()->toString(),
-            'tenant_id' => $instance->tenant_id,
-            'instance_id' => $instance->id,
-            'task_id' => $taskId,
-            'rule_id' => $instance->rule_id,
-            'approvable_type' => $instance->approvable_type,
-            'approvable_id' => $instance->approvable_id,
-            'action' => $action,
-            'actor_type' => $this->identityResolver?->getActorType() ?? 'system',
-            'actor_id' => $this->identityResolver?->getActorId() ?? 'system',
-            'comment' => $comment,
-            'status_from' => $statusFrom,
-            'status_to' => $statusTo,
-            'prev_hash' => $prevHash,
-            'entry_hash' => $entryHash,
-            'request_id' => request()->header('X-Request-ID'),
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->userAgent(),
-            'metadata' => ! empty($metadata) ? $metadata : null,
-        ]);
+            $entryHash = $this->computeHash($algo, [
+                'prev_hash' => $prevHash,
+                'instance_id' => $instance->id,
+                'action' => $action,
+                'actor_type' => $this->identityResolver?->getActorType() ?? 'system',
+                'actor_id' => $this->identityResolver?->getActorId() ?? 'system',
+                'status_from' => $statusFrom,
+                'status_to' => $statusTo,
+                'timestamp' => $now->toIso8601String(),
+            ]);
+
+            return ApprovalLog::create([
+                'id' => Str::uuid()->toString(),
+                'tenant_id' => $instance->tenant_id,
+                'instance_id' => $instance->id,
+                'seq' => ($last?->seq ?? 0) + 1,
+                'task_id' => $taskId,
+                'rule_id' => $instance->rule_id,
+                'approvable_type' => $instance->approvable_type,
+                'approvable_id' => $instance->approvable_id,
+                'action' => $action,
+                'actor_type' => $this->identityResolver?->getActorType() ?? 'system',
+                'actor_id' => $this->identityResolver?->getActorId() ?? 'system',
+                'comment' => $comment,
+                'status_from' => $statusFrom,
+                'status_to' => $statusTo,
+                'prev_hash' => $prevHash,
+                'entry_hash' => $entryHash,
+                'request_id' => request()->header('X-Request-ID'),
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+                'metadata' => ! empty($metadata) ? $metadata : null,
+                'created_at' => $now,
+            ]);
+        });
     }
 
     /**
@@ -74,9 +81,7 @@ class AuditService
      */
     public function verifyChain(string $instanceId): array
     {
-        $logs = ApprovalLog::where('instance_id', $instanceId)
-            ->orderBy('created_at')
-            ->get();
+        $logs = $this->chainOrdered(ApprovalLog::where('instance_id', $instanceId))->get();
 
         if ($logs->isEmpty()) {
             return ['valid' => true, 'count' => 0, 'errors' => []];
@@ -224,13 +229,23 @@ class AuditService
     // Internal helpers
     // ──────────────────────────────────────────────────────
 
-    protected function getLastHash(string $instanceId): ?string
+    protected function lastEntry(string $instanceId): ?ApprovalLog
     {
-        $lastLog = ApprovalLog::where('instance_id', $instanceId)
-            ->orderByDesc('created_at')
-            ->first();
+        return $this->chainOrdered(ApprovalLog::where('instance_id', $instanceId), 'desc')->first();
+    }
 
-        return $lastLog?->entry_hash;
+    /**
+     * Chain order: legacy rows without seq (pre-1.1.0, by created_at) first, then by seq.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<ApprovalLog>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<ApprovalLog>
+     */
+    protected function chainOrdered($query, string $direction = 'asc')
+    {
+        return $query
+            ->orderByRaw('CASE WHEN seq IS NULL THEN 0 ELSE 1 END '.$direction) // portable NULLS FIRST
+            ->orderBy('seq', $direction)
+            ->orderBy('created_at', $direction);
     }
 
     protected function computeHash(string $algo, array $data): string

@@ -4,12 +4,16 @@ namespace ESolution\ApprovalFlow\Services;
 
 use ESolution\ApprovalFlow\Models\ApprovalSlaRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class SlaService
 {
     /**
      * Check and enforce SLA rules on all pending tasks.
+     *
+     * A failing action is logged and reported (entry has an 'error' key) and does
+     * not stop the remaining actions or tasks.
      */
     public function checkBreaches(): array
     {
@@ -25,14 +29,22 @@ class SlaService
             $slaRules = $task->step?->slaRules ?? collect();
 
             foreach ($slaRules as $slaRule) {
-                $this->executeAction($task, $slaRule);
-                $breached[] = [
+                $breach = [
                     'task_id' => $task->id,
                     'instance_id' => $task->instance_id,
                     'sla_rule_id' => $slaRule->id,
                     'action' => $slaRule->action_key,
                     'overdue_hours' => now()->diffInHours($task->due_at),
                 ];
+
+                try {
+                    $this->executeAction($task, $slaRule);
+                } catch (\Throwable $e) {
+                    Log::error('ApprovalFlow SLA: action failed', $breach + ['exception' => $e]);
+                    $breach['error'] = $e->getMessage();
+                }
+
+                $breached[] = $breach;
             }
         }
 
@@ -54,7 +66,7 @@ class SlaService
         $actions = config('approval-flow.sla_actions', []);
 
         if (! isset($actions[$actionKey])) {
-            \Illuminate\Support\Facades\Log::warning(
+            Log::warning(
                 "ApprovalFlow SLA: unknown action key '{$actionKey}' for task {$task->id}. "
                 .'Register it in approval-flow.sla_actions config.',
                 ['task_id' => $task->id, 'sla_rule_id' => $slaRule->id]
@@ -68,7 +80,7 @@ class SlaService
         $actionClass = $actions[$actionKey];
 
         if (! class_exists($actionClass)) {
-            \Illuminate\Support\Facades\Log::error(
+            Log::error(
                 "ApprovalFlow SLA: action class '{$actionClass}' for key '{$actionKey}' does not exist.",
                 ['task_id' => $task->id, 'sla_rule_id' => $slaRule->id]
             );

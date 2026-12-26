@@ -17,8 +17,23 @@ class CheckSlaCommand extends Command
 
         $this->info('Found '.count($breaches).' SLA breaches.');
 
+        $failed = 0;
+
         foreach ($breaches as $breach) {
+            if (isset($breach['error'])) {
+                $failed++;
+                $this->error("  Task {$breach['task_id']} — action: {$breach['action']} FAILED: {$breach['error']}");
+
+                continue;
+            }
+
             $this->line("  Task {$breach['task_id']} — action: {$breach['action']}, overdue: {$breach['overdue_hours']}h");
+        }
+
+        if ($failed > 0) {
+            $this->error("{$failed} SLA action(s) failed; see log.");
+
+            return self::FAILURE;
         }
 
         return self::SUCCESS;

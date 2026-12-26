@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $status_to
  * @property string $prev_hash
  * @property string $entry_hash
+ * @property int|null $seq
  * @property string|null $batch_id
  * @property string|null $anchor_ref
  * @property string|null $request_id
