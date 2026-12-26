@@ -30,6 +30,8 @@ php artisan migrate
 
 ### Routes (`routes.enabled`, default true)
 
+OpenAPI 3.1 spec: `docs/openapi.json` (request bodies, responses, `x-permission` per operation, bearer auth).
+
 Public: prefix `/api/approval`, middleware `routes.api_middleware` + `EnsureAuthenticated` (if `require_identity`) + `RequireTenant` (if `api_require_tenant`).
 Admin: prefix `/api/approval-admin`, middleware `routes.admin_middleware` + `EnsureAuthenticated` + `RequireTenant` (if `admin_require_tenant`).
 
@@ -116,5 +118,6 @@ No fake yet. Use Orchestra Testbench / the app's DB with the real migrations, se
 ## Working on this repo
 
 - `composer test` (PHPUnit; `tests/Unit`, `tests/Feature`, base `tests/TestCase.php`), `composer format` (Pint), `composer validate --strict`, `composer audit`.
+- `composer openapi` regenerates `docs/openapi.json` (dedoc/scramble via Testbench, `tools/openapi.php`); `composer openapi:check` fails if it is stale (CI, PHP 8.4/Laravel 13 cell). Rerun after changing routes, controllers, validation rules or models.
 - CI (`.github/workflows/ci.yml`): PHP 8.3/Laravel 12 and PHP 8.4/Laravel 13 on SQLite, plus a database job.
 - CHANGELOG.md (Keep a Changelog) entry per change; SemVer, tags without prefix (`1.1.0`). Breaking change → next major.

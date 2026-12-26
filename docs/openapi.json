@@ -1,0 +1,2813 @@
+{
+    "components": {
+        "responses": {
+            "AuthenticationException": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "properties": {
+                                "message": {
+                                    "description": "Error overview.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ],
+                            "type": "object"
+                        }
+                    }
+                },
+                "description": "Unauthenticated"
+            },
+            "AuthorizationException": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "properties": {
+                                "message": {
+                                    "description": "Error overview.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ],
+                            "type": "object"
+                        }
+                    }
+                },
+                "description": "Authorization error"
+            },
+            "ModelNotFoundException": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "properties": {
+                                "message": {
+                                    "description": "Error overview.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ],
+                            "type": "object"
+                        }
+                    }
+                },
+                "description": "Not found"
+            },
+            "ValidationException": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "properties": {
+                                "errors": {
+                                    "additionalProperties": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "description": "A detailed description of each field that failed validation.",
+                                    "type": "object"
+                                },
+                                "message": {
+                                    "description": "Errors overview.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "message",
+                                "errors"
+                            ],
+                            "type": "object"
+                        }
+                    }
+                },
+                "description": "Validation error"
+            }
+        },
+        "schemas": {
+            "ApprovalAuditCheckpoint": {
+                "properties": {
+                    "anchor_ref": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "anchored_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "batch_hash": {
+                        "type": "string"
+                    },
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "first_entry_hash": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "last_entry_hash": {
+                        "type": "string"
+                    },
+                    "log_count": {
+                        "type": "integer"
+                    },
+                    "prev_batch_hash": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "prev_checkpoint_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "purged_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "sealed_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "window_end": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "window_start": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "batch_hash",
+                    "anchor_ref",
+                    "window_start",
+                    "window_end",
+                    "log_count",
+                    "first_entry_hash",
+                    "last_entry_hash",
+                    "prev_checkpoint_id",
+                    "prev_batch_hash",
+                    "state",
+                    "sealed_at",
+                    "anchored_at",
+                    "purged_at",
+                    "created_at"
+                ],
+                "title": "ApprovalAuditCheckpoint",
+                "type": "object"
+            },
+            "ApprovalInstance": {
+                "properties": {
+                    "approvable_id": {
+                        "type": "string"
+                    },
+                    "approvable_type": {
+                        "type": "string"
+                    },
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "current_step_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "is_skeleton": {
+                        "type": "boolean"
+                    },
+                    "metadata": {
+                        "items": {},
+                        "type": [
+                            "array",
+                            "null"
+                        ]
+                    },
+                    "pending_guard": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "rule_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "submitted_by_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "submitted_by_type": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "updated_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "version": {
+                        "type": "integer"
+                    },
+                    "workflow_id": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "approvable_type",
+                    "approvable_id",
+                    "workflow_id",
+                    "rule_id",
+                    "current_step_id",
+                    "state",
+                    "version",
+                    "is_skeleton",
+                    "submitted_by_type",
+                    "submitted_by_id",
+                    "metadata",
+                    "created_at",
+                    "updated_at",
+                    "pending_guard"
+                ],
+                "title": "ApprovalInstance",
+                "type": "object"
+            },
+            "ApprovalMetric": {
+                "properties": {
+                    "approved_count": {
+                        "type": "integer"
+                    },
+                    "avg_approval_latency_hours": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "module": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "pending_count": {
+                        "type": "integer"
+                    },
+                    "period_end": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "period_start": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "period_type": {
+                        "type": "string"
+                    },
+                    "rejected_count": {
+                        "type": "integer"
+                    },
+                    "sla_breach_count": {
+                        "type": "integer"
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "updated_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "module",
+                    "pending_count",
+                    "approved_count",
+                    "rejected_count",
+                    "sla_breach_count",
+                    "avg_approval_latency_hours",
+                    "period_type",
+                    "period_start",
+                    "period_end",
+                    "created_at",
+                    "updated_at"
+                ],
+                "title": "ApprovalMetric",
+                "type": "object"
+            },
+            "ApprovalRule": {
+                "properties": {
+                    "condition_type": {
+                        "type": "string"
+                    },
+                    "conditions": {
+                        "items": {},
+                        "type": "array"
+                    },
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "module": {
+                        "type": "string"
+                    },
+                    "module_key": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "priority": {
+                        "type": "integer"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tenant_key": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "updated_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "version": {
+                        "type": "integer"
+                    },
+                    "workflow_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "module",
+                    "slug",
+                    "name",
+                    "description",
+                    "condition_type",
+                    "conditions",
+                    "workflow_id",
+                    "status",
+                    "version",
+                    "priority",
+                    "tenant_key",
+                    "module_key",
+                    "created_at",
+                    "updated_at"
+                ],
+                "title": "ApprovalRule",
+                "type": "object"
+            },
+            "ApprovalTask": {
+                "properties": {
+                    "acted_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "assignee_id": {
+                        "type": "string"
+                    },
+                    "assignee_type": {
+                        "type": "string"
+                    },
+                    "comment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "due_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "idempotency_expires_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "idempotency_key": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "instance_id": {
+                        "type": "string"
+                    },
+                    "metadata": {
+                        "items": {},
+                        "type": [
+                            "array",
+                            "null"
+                        ]
+                    },
+                    "original_assignee_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "original_assignee_type": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "step_id": {
+                        "type": "string"
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tenant_key_idem": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "updated_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "instance_id",
+                    "step_id",
+                    "assignee_type",
+                    "assignee_id",
+                    "original_assignee_type",
+                    "original_assignee_id",
+                    "state",
+                    "version",
+                    "idempotency_key",
+                    "idempotency_expires_at",
+                    "due_at",
+                    "acted_at",
+                    "comment",
+                    "metadata",
+                    "created_at",
+                    "updated_at",
+                    "tenant_key_idem"
+                ],
+                "title": "ApprovalTask",
+                "type": "object"
+            },
+            "ApprovalWorkflow": {
+                "properties": {
+                    "created_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "rejection_step_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "rejection_target": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "tenant_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tenant_key": {
+                        "type": "string"
+                    },
+                    "updated_at": {
+                        "format": "date-time",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "id",
+                    "tenant_id",
+                    "slug",
+                    "name",
+                    "description",
+                    "status",
+                    "version",
+                    "rejection_target",
+                    "rejection_step_id",
+                    "tenant_key",
+                    "created_at",
+                    "updated_at"
+                ],
+                "title": "ApprovalWorkflow",
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "bearerAuth": {
+                "scheme": "bearer",
+                "type": "http"
+            }
+        }
+    },
+    "info": {
+        "description": "Enterprise-grade, database-driven approval workflow engine for Laravel",
+        "title": "e-solution/laravel-approval-flow",
+        "version": "1.x"
+    },
+    "openapi": "3.1.2",
+    "paths": {
+        "/api/approval-admin/audit/checkpoints": {
+            "get": {
+                "description": "Requires permission: `Approval.AuditLogs.View`.",
+                "operationId": "approvalAdmin.listCheckpoints",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "current_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "data": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/ApprovalAuditCheckpoint"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "first_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "from": {
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "last_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "last_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "links": {
+                                            "description": "Generated paginator links.",
+                                            "items": {
+                                                "properties": {
+                                                    "active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "label": {
+                                                        "type": "string"
+                                                    },
+                                                    "url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "url",
+                                                    "label",
+                                                    "active"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "next_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "path": {
+                                            "description": "Base path for paginator generated URLs.",
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "per_page": {
+                                            "description": "Number of items shown per page.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        "prev_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "to": {
+                                            "description": "Number of the last item in the slice.",
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "total": {
+                                            "description": "Total number of items being paginated.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "current_page",
+                                        "data",
+                                        "first_page_url",
+                                        "from",
+                                        "last_page_url",
+                                        "last_page",
+                                        "links",
+                                        "next_page_url",
+                                        "path",
+                                        "per_page",
+                                        "prev_page_url",
+                                        "to",
+                                        "total"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "List audit anchor checkpoints",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.AuditLogs.View"
+            }
+        },
+        "/api/approval-admin/audit/verify": {
+            "get": {
+                "description": "Requires permission: `Approval.AuditLogs.View`.",
+                "operationId": "approvalAdmin.verifyAudit",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "instance_id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "anyOf": [
+                                                {
+                                                    "properties": {
+                                                        "count": {
+                                                            "minimum": 0,
+                                                            "type": "integer"
+                                                        },
+                                                        "errors": {
+                                                            "items": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "properties": {
+                                                                            "actual": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "error": {
+                                                                                "const": "prev_hash mismatch",
+                                                                                "type": "string"
+                                                                            },
+                                                                            "expected": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "index": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "log_id": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "index",
+                                                                            "log_id",
+                                                                            "error",
+                                                                            "expected",
+                                                                            "actual"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    {
+                                                                        "properties": {
+                                                                            "actual": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "error": {
+                                                                                "const": "entry_hash tampered",
+                                                                                "type": "string"
+                                                                            },
+                                                                            "expected": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "index": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "log_id": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "index",
+                                                                            "log_id",
+                                                                            "error",
+                                                                            "expected",
+                                                                            "actual"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "valid": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "valid",
+                                                        "count",
+                                                        "errors"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "properties": {
+                                                        "count": {
+                                                            "const": 0,
+                                                            "type": "integer"
+                                                        },
+                                                        "errors": {
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "maxItems": 0,
+                                                            "minItems": 0,
+                                                            "type": "array"
+                                                        },
+                                                        "valid": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "valid",
+                                                        "count",
+                                                        "errors"
+                                                    ],
+                                                    "type": "object"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Verify hash chain integrity",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.AuditLogs.View"
+            }
+        },
+        "/api/approval-admin/metrics": {
+            "get": {
+                "description": "Requires permission: `Approval.Metrics.View`.",
+                "operationId": "approvalAdmin.metrics",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "module",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Number of snapshots to return.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 24,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/ApprovalMetric"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "List approval metric snapshots, newest first",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Metrics.View"
+            }
+        },
+        "/api/approval-admin/rules": {
+            "get": {
+                "description": "Requires permission: `Approval.Rules.View`.",
+                "operationId": "approvalAdmin.listRules",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "current_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "data": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/ApprovalRule"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "first_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "from": {
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "last_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "last_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "links": {
+                                            "description": "Generated paginator links.",
+                                            "items": {
+                                                "properties": {
+                                                    "active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "label": {
+                                                        "type": "string"
+                                                    },
+                                                    "url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "url",
+                                                    "label",
+                                                    "active"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "next_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "path": {
+                                            "description": "Base path for paginator generated URLs.",
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "per_page": {
+                                            "description": "Number of items shown per page.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        "prev_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "to": {
+                                            "description": "Number of the last item in the slice.",
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "total": {
+                                            "description": "Total number of items being paginated.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "current_page",
+                                        "data",
+                                        "first_page_url",
+                                        "from",
+                                        "last_page_url",
+                                        "last_page",
+                                        "links",
+                                        "next_page_url",
+                                        "path",
+                                        "per_page",
+                                        "prev_page_url",
+                                        "to",
+                                        "total"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "List rules (with workflow), newest first, 20 per page",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Rules.View"
+            },
+            "post": {
+                "description": "Requires permission: `Approval.Rules.Create`.",
+                "operationId": "approvalAdmin.createRule",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "condition_type": {
+                                        "enum": [
+                                            "action",
+                                            "field",
+                                            "field_detail"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "conditions": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                    },
+                                    "module": {
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "priority": {
+                                        "minimum": 1,
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ]
+                                    },
+                                    "slug": {
+                                        "type": "string"
+                                    },
+                                    "workflow_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "module",
+                                    "slug",
+                                    "name",
+                                    "condition_type",
+                                    "conditions",
+                                    "workflow_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalRule"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Create a draft rule that routes a module to a workflow",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Rules.Create"
+            }
+        },
+        "/api/approval-admin/rules/{id}/activate": {
+            "post": {
+                "description": "Requires permission: `Approval.Rules.Activate`.",
+                "operationId": "approvalAdmin.activateRule",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "anyOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/ApprovalRule"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "error": {
+                                                    "const": "The rule's workflow must be active and belong to this tenant",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "error"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "error": {
+                                                    "const": "Only draft rules can be activated",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "error"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "Draft rule → active. Its workflow must be active and in the caller's tenant",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Rules.Activate"
+            }
+        },
+        "/api/approval-admin/settings": {
+            "get": {
+                "description": "Requires permission: `Approval.Settings.View`.",
+                "operationId": "approvalAdmin.listSettings",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "mode": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "mode"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "Show the effective approval mode for the caller's tenant",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Settings.View"
+            },
+            "put": {
+                "description": "Requires permission: `Approval.Settings.Edit`.",
+                "operationId": "approvalAdmin.updateSettings",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "module": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "value": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "value"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "const": "Setting updated",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Set a setting for the caller's tenant (optionally per module)",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Settings.Edit"
+            }
+        },
+        "/api/approval-admin/workflows": {
+            "get": {
+                "description": "Requires permission: `Approval.Workflows.View`.",
+                "operationId": "approvalAdmin.listWorkflows",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "current_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "data": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/ApprovalWorkflow"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "first_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "from": {
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "last_page": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                        },
+                                        "last_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "links": {
+                                            "description": "Generated paginator links.",
+                                            "items": {
+                                                "properties": {
+                                                    "active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "label": {
+                                                        "type": "string"
+                                                    },
+                                                    "url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "url",
+                                                    "label",
+                                                    "active"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "next_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "path": {
+                                            "description": "Base path for paginator generated URLs.",
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "per_page": {
+                                            "description": "Number of items shown per page.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        "prev_page_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "to": {
+                                            "description": "Number of the last item in the slice.",
+                                            "minimum": 1,
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "total": {
+                                            "description": "Total number of items being paginated.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "current_page",
+                                        "data",
+                                        "first_page_url",
+                                        "from",
+                                        "last_page_url",
+                                        "last_page",
+                                        "links",
+                                        "next_page_url",
+                                        "path",
+                                        "per_page",
+                                        "prev_page_url",
+                                        "to",
+                                        "total"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "List workflows (with steps), newest first, 20 per page",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Workflows.View"
+            },
+            "post": {
+                "description": "Requires permission: `Approval.Workflows.Create`.",
+                "operationId": "approvalAdmin.createWorkflow",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "description": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "rejection_step_id": {
+                                        "format": "uuid",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "rejection_target": {
+                                        "enum": [
+                                            "draft",
+                                            "previous_step",
+                                            "specific_step",
+                                            null
+                                        ],
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "slug": {
+                                        "type": "string"
+                                    },
+                                    "steps": {
+                                        "items": {
+                                            "properties": {
+                                                "approval_type": {
+                                                    "enum": [
+                                                        "any",
+                                                        "all",
+                                                        null
+                                                    ],
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "can_delegate": {
+                                                    "type": [
+                                                        "boolean",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "resolver_key": {
+                                                    "type": "string"
+                                                },
+                                                "resolver_params": {
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "type": [
+                                                        "array",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "name",
+                                                "resolver_key"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                    }
+                                },
+                                "required": [
+                                    "slug",
+                                    "name",
+                                    "steps"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalWorkflow"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Create a draft workflow with its steps",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Workflows.Create"
+            }
+        },
+        "/api/approval-admin/workflows/{id}": {
+            "get": {
+                "description": "Requires permission: `Approval.Workflows.View`.",
+                "operationId": "approvalAdmin.showWorkflow",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalWorkflow"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                },
+                "summary": "Show a workflow with its steps and SLA rules",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Workflows.View"
+            }
+        },
+        "/api/approval-admin/workflows/{id}/publish": {
+            "post": {
+                "description": "Requires permission: `Approval.Workflows.Publish`.",
+                "operationId": "approvalAdmin.publishWorkflow",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "anyOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/ApprovalWorkflow"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "error": {
+                                            "const": "Only draft workflows can be published",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "Atomically publish a workflow (draft → active, retire previous active)",
+                "tags": [
+                    "ApprovalAdmin"
+                ],
+                "x-permission": "Approval.Workflows.Publish"
+            }
+        },
+        "/api/approval/check": {
+            "post": {
+                "operationId": "approval.check",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "action": {
+                                        "type": "string"
+                                    },
+                                    "data": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "detail_data": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "module": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "module",
+                                    "action"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "anyOf": [
+                                                {
+                                                    "properties": {
+                                                        "mode": {
+                                                            "type": "string"
+                                                        },
+                                                        "required": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "rule_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "workflow_id": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "required",
+                                                        "mode",
+                                                        "rule_id",
+                                                        "workflow_id"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "properties": {
+                                                        "mode": {
+                                                            "type": "string"
+                                                        },
+                                                        "required": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "required",
+                                                        "mode"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "properties": {
+                                                        "mode": {
+                                                            "const": "none",
+                                                            "type": "string"
+                                                        },
+                                                        "required": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "required",
+                                                        "mode"
+                                                    ],
+                                                    "type": "object"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Check if an action requires approval",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/pending": {
+            "get": {
+                "operationId": "approval.pending",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/ApprovalTask"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                },
+                "summary": "Get pending tasks for current user",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/submit": {
+            "post": {
+                "description": "The approvable must be a registered type (approvable_types / morph map)\nowned by the caller's tenant. The workflow is resolved server-side: rules\nare evaluated against data loaded from that model (never client `data`);\n`action` is required when the module has rules. Client-supplied\nworkflow_id / rule_id are ignored.\n\nRequires permission: `Approval.Requests.Create`.",
+                "operationId": "approval.submit",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "action": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "approvable_id": {
+                                        "type": "string"
+                                    },
+                                    "approvable_type": {
+                                        "type": "string"
+                                    },
+                                    "metadata": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "module": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "module",
+                                    "approvable_type",
+                                    "approvable_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalInstance"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Start a new approval workflow",
+                "tags": [
+                    "Approval"
+                ],
+                "x-permission": "Approval.Requests.Create"
+            }
+        },
+        "/api/approval/{instanceId}/approve": {
+            "post": {
+                "description": "Authorization: enforced at service layer (WorkflowEngine::approve).",
+                "operationId": "approval.approve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Optional. A retry with the same key within 24h returns the original result instead of acting twice.",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "schema": {}
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "task_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "task_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalTask"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Approve a task",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/cancel": {
+            "post": {
+                "description": "Authorization: enforced at service layer (WorkflowEngine::cancel).\nOnly submitter or assigned approver can cancel.",
+                "operationId": "approval.cancel",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalInstance"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Cancel an approval",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/delegate": {
+            "post": {
+                "description": "Authorization: enforced at service layer (DelegationService::delegateTask).",
+                "operationId": "approval.delegate",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "delegate_id": {
+                                        "type": "string"
+                                    },
+                                    "delegate_type": {
+                                        "type": "string"
+                                    },
+                                    "task_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "task_id",
+                                    "delegate_type",
+                                    "delegate_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalTask"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Delegate a task",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/history": {
+            "get": {
+                "description": "Authorization: tenant-scoped read access enforced before returning data.",
+                "operationId": "approval.history",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "anyOf": [
+                                                {
+                                                    "properties": {
+                                                        "count": {
+                                                            "minimum": 0,
+                                                            "type": "integer"
+                                                        },
+                                                        "errors": {
+                                                            "items": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "properties": {
+                                                                            "actual": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "error": {
+                                                                                "const": "prev_hash mismatch",
+                                                                                "type": "string"
+                                                                            },
+                                                                            "expected": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "index": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "log_id": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "index",
+                                                                            "log_id",
+                                                                            "error",
+                                                                            "expected",
+                                                                            "actual"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    {
+                                                                        "properties": {
+                                                                            "actual": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "error": {
+                                                                                "const": "entry_hash tampered",
+                                                                                "type": "string"
+                                                                            },
+                                                                            "expected": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "index": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "log_id": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "index",
+                                                                            "log_id",
+                                                                            "error",
+                                                                            "expected",
+                                                                            "actual"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "valid": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "valid",
+                                                        "count",
+                                                        "errors"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "properties": {
+                                                        "count": {
+                                                            "const": 0,
+                                                            "type": "integer"
+                                                        },
+                                                        "errors": {
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "maxItems": 0,
+                                                            "minItems": 0,
+                                                            "type": "array"
+                                                        },
+                                                        "valid": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "valid",
+                                                        "count",
+                                                        "errors"
+                                                    ],
+                                                    "type": "object"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                },
+                "summary": "Get audit trail",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/instant/challenge": {
+            "post": {
+                "description": "Authorization: enforced at service layer (InstantApprovalService::requestChallenge).\nRequires `Approval.Requests.InstantApprove` (approval-flow.permissions.instant_approve),\nor being an approver on every remaining step.",
+                "operationId": "approval.instantChallenge",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "challenge_id": {
+                                                    "type": "string"
+                                                },
+                                                "expires_at": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "challenge_id",
+                                                "expires_at"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                },
+                "summary": "Request an instant approval challenge",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/instant/verify": {
+            "post": {
+                "description": "Authorization: enforced at service layer (InstantApprovalService::instantApprove).\nRequires `Approval.Requests.InstantApprove` (approval-flow.permissions.instant_approve),\nor being an approver on every remaining step.",
+                "operationId": "approval.instantVerify",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "challenge_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    },
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "response": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "challenge_id",
+                                    "response"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalInstance"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Verify instant approval challenge and approve",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/reject": {
+            "post": {
+                "description": "Authorization: enforced at service layer (WorkflowEngine::reject).",
+                "operationId": "approval.reject",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Optional. A retry with the same key within 24h returns the original result instead of acting twice.",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "schema": {}
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "task_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "task_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ApprovalTask"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Reject a task",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/status": {
+            "get": {
+                "description": "Authorization: enforced at service layer (WorkflowEngine::getStatus).",
+                "operationId": "approval.status",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "current_step": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "instance_id": {
+                                                    "type": "string"
+                                                },
+                                                "state": {
+                                                    "type": "string"
+                                                },
+                                                "tasks": {
+                                                    "items": {
+                                                        "properties": {
+                                                            "acted_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "assignee_id": {
+                                                                "type": "string"
+                                                            },
+                                                            "assignee_type": {
+                                                                "type": "string"
+                                                            },
+                                                            "id": {
+                                                                "type": "string"
+                                                            },
+                                                            "state": {
+                                                                "type": "string"
+                                                            },
+                                                            "step_id": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "step_id",
+                                                            "assignee_type",
+                                                            "assignee_id",
+                                                            "state",
+                                                            "acted_at"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    "type": "array"
+                                                },
+                                                "version": {
+                                                    "type": "integer"
+                                                },
+                                                "workflow": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "instance_id",
+                                                "state",
+                                                "workflow",
+                                                "current_step",
+                                                "version",
+                                                "tasks"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                },
+                "summary": "Get approval status",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        }
+    },
+    "security": [
+        {
+            "bearerAuth": []
+        }
+    ]
+}

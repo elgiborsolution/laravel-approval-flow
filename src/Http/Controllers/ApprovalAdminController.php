@@ -2,6 +2,7 @@
 
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
+use Dedoc\Scramble\Attributes\QueryParameter;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
@@ -42,6 +43,7 @@ class ApprovalAdminController extends Controller
 
     /**
      * GET /api/approval-admin/settings
+     * Show the effective approval mode for the caller's tenant.
      */
     public function listSettings(Request $request): JsonResponse
     {
@@ -56,6 +58,7 @@ class ApprovalAdminController extends Controller
 
     /**
      * PUT /api/approval-admin/settings
+     * Set a setting for the caller's tenant (optionally per module).
      */
     public function updateSettings(Request $request): JsonResponse
     {
@@ -78,7 +81,7 @@ class ApprovalAdminController extends Controller
     }
 
     /**
-     * CRUD: Workflows
+     * List workflows (with steps), newest first, 20 per page.
      */
     public function listWorkflows(Request $request): JsonResponse
     {
@@ -91,6 +94,9 @@ class ApprovalAdminController extends Controller
         return response()->json($workflows);
     }
 
+    /**
+     * Show a workflow with its steps and SLA rules.
+     */
     public function showWorkflow(Request $request, string $id): JsonResponse
     {
         $workflow = ApprovalWorkflow::with('steps.slaRules')
@@ -100,6 +106,9 @@ class ApprovalAdminController extends Controller
         return response()->json(['data' => $workflow]);
     }
 
+    /**
+     * Create a draft workflow with its steps.
+     */
     public function createWorkflow(Request $request): JsonResponse
     {
         $request->validate([
@@ -175,7 +184,7 @@ class ApprovalAdminController extends Controller
     }
 
     /**
-     * CRUD: Rules
+     * List rules (with workflow), newest first, 20 per page.
      */
     public function listRules(Request $request): JsonResponse
     {
@@ -188,6 +197,9 @@ class ApprovalAdminController extends Controller
         return response()->json($rules);
     }
 
+    /**
+     * Create a draft rule that routes a module to a workflow.
+     */
     public function createRule(Request $request): JsonResponse
     {
         $tenantId = $this->tenantId();
@@ -263,7 +275,9 @@ class ApprovalAdminController extends Controller
 
     /**
      * GET /api/approval-admin/metrics
+     * List approval metric snapshots, newest first.
      */
+    #[QueryParameter('limit', 'Number of snapshots to return.', type: 'int', default: 24)]
     public function metrics(Request $request): JsonResponse
     {
         $tenantId = $this->tenantId();
@@ -292,6 +306,7 @@ class ApprovalAdminController extends Controller
 
     /**
      * GET /api/approval-admin/audit/checkpoints
+     * List audit anchor checkpoints.
      */
     public function listCheckpoints(Request $request): JsonResponse
     {
