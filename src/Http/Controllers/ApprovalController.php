@@ -3,6 +3,7 @@
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use Dedoc\Scramble\Attributes\HeaderParameter;
+use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Contracts\ProvidesApprovalData;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
@@ -50,7 +51,7 @@ class ApprovalController extends Controller
             tenantId: $tenantId,
         );
 
-        return response()->json(['data' => $result]);
+        return ApiResponse::enabled() ? ApiResponse::success($result) : response()->json(['data' => $result]);
     }
 
     /**
@@ -117,7 +118,7 @@ class ApprovalController extends Controller
             tenantId: $tenantId,
         );
 
-        return response()->json(['data' => $instance], 201);
+        return ApiResponse::enabled() ? ApiResponse::created($instance) : response()->json(['data' => $instance], 201);
     }
 
     /**
@@ -150,7 +151,7 @@ class ApprovalController extends Controller
             tenantId: $tenantId,
         );
 
-        return response()->json(['data' => $task]);
+        return ApiResponse::enabled() ? ApiResponse::success($task) : response()->json(['data' => $task]);
     }
 
     /**
@@ -183,7 +184,7 @@ class ApprovalController extends Controller
             tenantId: $tenantId,
         );
 
-        return response()->json(['data' => $task]);
+        return ApiResponse::enabled() ? ApiResponse::success($task) : response()->json(['data' => $task]);
     }
 
     /**
@@ -197,7 +198,7 @@ class ApprovalController extends Controller
         // Authorization + tenant scoping happens inside WorkflowEngine::getStatus
         $status = $this->workflowEngine->getStatus($instanceId);
 
-        return response()->json(['data' => $status]);
+        return ApiResponse::enabled() ? ApiResponse::success($status) : response()->json(['data' => $status]);
     }
 
     /**
@@ -213,7 +214,7 @@ class ApprovalController extends Controller
 
         $verification = $this->auditService->verifyChain($instanceId);
 
-        return response()->json(['data' => $verification]);
+        return ApiResponse::enabled() ? ApiResponse::success($verification) : response()->json(['data' => $verification]);
     }
 
     /**
@@ -233,7 +234,7 @@ class ApprovalController extends Controller
             comment: $request->input('comment'),
         );
 
-        return response()->json(['data' => $instance]);
+        return ApiResponse::enabled() ? ApiResponse::success($instance) : response()->json(['data' => $instance]);
     }
 
     /**
@@ -248,7 +249,7 @@ class ApprovalController extends Controller
 
         $tasks = $this->workflowEngine->getPendingTasks($actorType, $actorId, $tenantId);
 
-        return response()->json(['data' => $tasks]);
+        return ApiResponse::enabled() ? ApiResponse::success($tasks) : response()->json(['data' => $tasks]);
     }
 
     /**
@@ -279,7 +280,7 @@ class ApprovalController extends Controller
             comment: $request->input('comment'),
         );
 
-        return response()->json(['data' => $task]);
+        return ApiResponse::enabled() ? ApiResponse::success($task) : response()->json(['data' => $task]);
     }
 
     /**
@@ -302,7 +303,7 @@ class ApprovalController extends Controller
             actorId: $actorId,
         );
 
-        return response()->json(['data' => $challenge]);
+        return ApiResponse::enabled() ? ApiResponse::success($challenge) : response()->json(['data' => $challenge]);
     }
 
     /**
@@ -332,6 +333,6 @@ class ApprovalController extends Controller
             tenantId: $tenantId,
         );
 
-        return response()->json(['data' => $instance]);
+        return ApiResponse::enabled() ? ApiResponse::success($instance) : response()->json(['data' => $instance]);
     }
 }

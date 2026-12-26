@@ -2,11 +2,12 @@
 
 namespace ESolution\ApprovalFlow;
 
+use ElgiborSolution\Support\Config\LegacyConfig;
 use ESolution\ApprovalFlow\Contracts\ApprovableStateDriver;
 use ESolution\ApprovalFlow\Contracts\AuditAnchor;
 use ESolution\ApprovalFlow\Contracts\AuthVerifier;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
-use ESolution\ApprovalFlow\Contracts\TenantConnectionResolver;
+use ESolution\ApprovalFlow\Drivers\NullIdentityResolver;
 use Illuminate\Support\ServiceProvider;
 
 class ApprovalFlowServiceProvider extends ServiceProvider
@@ -14,6 +15,8 @@ class ApprovalFlowServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/approval-flow.php', 'approval-flow');
+        // Stale config only warns in our own install command (any other *:install throws).
+        LegacyConfig::installCommand('approval-flow', 'approval:install');
 
         $this->registerBindings();
         $this->registerServices();
@@ -21,6 +24,14 @@ class ApprovalFlowServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Removed in 2.0 (UPGRADE.md): customized values fail loudly (HTTP + queue), console only warns.
+        LegacyConfig::assertAbsent('e-solution/laravel-approval-flow', 'approval-flow', [
+            'routes.api_middleware' => ['renamed to routes.middleware', ['api', 'auth:api']],
+            'tenant_attribute' => ['set ELGIBOR_TENANT_USER_ATTRIBUTE (config elgibor.tenancy.user_attribute) instead', 'tenant_id'],
+            'trust_tenant_header_without_user' => ['removed; your service-auth middleware sets the request attribute elgibor.trusted_tenant instead', false],
+            'tenant_resolver' => ['removed (unused TenantConnectionResolver); delete the key', 'ESolution\\ApprovalFlow\\Drivers\\SharedDbTenantResolver'],
+        ]);
+
         $this->publishConfig();
         $this->loadMigrations();
         $this->loadRoutes();
@@ -41,14 +52,7 @@ class ApprovalFlowServiceProvider extends ServiceProvider
 
             return $resolver
                 ? $app->make($resolver)
-                : $app->make(\ESolution\ApprovalFlow\Drivers\NullIdentityResolver::class);
-        });
-
-        // Tenant connection resolver
-        $this->app->singleton(TenantConnectionResolver::class, function ($app) {
-            $resolver = config('approval-flow.tenant_resolver');
-
-            return $resolver ? $app->make($resolver) : null;
+                : $app->make(NullIdentityResolver::class);
         });
 
         // Auth verifier (instant approval)
@@ -135,6 +139,7 @@ class ApprovalFlowServiceProvider extends ServiceProvider
                 Commands\PurgeRetainedCommand::class,
                 Commands\MetricsSnapshotCommand::class,
                 Commands\AnchorAuditCommand::class,
+                Commands\InstallCommand::class,
             ]);
         }
     }

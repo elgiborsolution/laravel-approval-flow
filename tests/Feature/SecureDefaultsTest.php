@@ -2,17 +2,19 @@
 
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
-use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
+use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Drivers\AuthIdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 /**
  * Admin routes with the shipped defaults: auth:api, permission per route,
- * tenant from the authenticated user (X-Tenant ignored).
+ * tenant from laravel-support's TenantResolver (a foreign X-Tenant is refused).
  */
 class SecureDefaultsTest extends TestCase
 {
@@ -45,7 +47,7 @@ class SecureDefaultsTest extends TestCase
     public function test_default_middleware_requires_auth(): void
     {
         $this->assertSame(['api', 'auth:api'], config('approval-flow.routes.admin_middleware'));
-        $this->assertSame(['api', 'auth:api'], config('approval-flow.routes.api_middleware'));
+        $this->assertSame(['api', 'auth:api'], config('approval-flow.routes.middleware'));
 
         $this->getJson('/api/approval-admin/workflows')->assertStatus(401);
         $this->postJson('/api/approval/submit', [])->assertStatus(401);
@@ -70,21 +72,39 @@ class SecureDefaultsTest extends TestCase
         Gate::define('Approval.Rules.Create', fn () => true);
         $this->loginTenantUser('t1');
 
-        $ids = collect($this->getJson('/api/approval-admin/workflows', ['X-Tenant' => 't2'])->assertOk()->json('data'))->pluck('id');
+        // 2.0: a header naming another tenant is refused (1.x ignored it), on both route groups.
+        $this->getJson('/api/approval-admin/workflows', ['X-Tenant' => 't2'])->assertForbidden();
+        $this->getJson("/api/approval-admin/workflows/{$theirs->id}", ['X-Tenant' => 't2'])->assertForbidden();
+        $this->getJson('/api/approval/pending', ['X-Tenant' => 't2'])->assertForbidden();
+
+        // Own tenant (header or none) works and stays tenant-scoped.
+        $ids = collect($this->getJson('/api/approval-admin/workflows', ['X-Tenant' => 't1'])->assertOk()->json('data'))->pluck('id');
         $this->assertSame([$mine->id], $ids->all());
+        $this->getJson("/api/approval-admin/workflows/{$theirs->id}")->assertNotFound();
 
-        $this->getJson("/api/approval-admin/workflows/{$theirs->id}", ['X-Tenant' => 't2'])->assertNotFound();
-
-        $this->postJson('/api/approval-admin/rules', [
-            'module' => 'invoices', 'slug' => 'r', 'name' => 'r', 'condition_type' => 'action',
-            'conditions' => ['action' => 'create'], 'workflow_id' => $theirs->id,
-        ], ['X-Tenant' => 't2'])->assertStatus(403);
-
-        $this->postJson('/api/approval-admin/rules', [
-            'module' => 'invoices', 'slug' => 'r', 'name' => 'r', 'condition_type' => 'action',
-            'conditions' => ['action' => 'create'], 'workflow_id' => $mine->id,
-        ], ['X-Tenant' => 't2'])->assertStatus(201);
+        $rule = ['module' => 'invoices', 'slug' => 'r', 'name' => 'r', 'condition_type' => 'action', 'conditions' => ['action' => 'create']];
+        $this->postJson('/api/approval-admin/rules', $rule + ['workflow_id' => $theirs->id])->assertStatus(403);
+        $this->postJson('/api/approval-admin/rules', $rule + ['workflow_id' => $mine->id])->assertStatus(201);
         $this->assertSame('t1', ApprovalRule::first()->tenant_id);
+    }
+
+    public function test_gate_elgibor_tenant_access_may_grant_another_tenant(): void
+    {
+        $theirs = $this->workflow('t2');
+        Gate::define('Approval.Workflows.View', fn () => true);
+        Gate::define('elgibor.tenant-access', fn ($user, string $tenant) => $tenant === 't2');
+        $this->loginTenantUser('t1');
+
+        $this->getJson("/api/approval-admin/workflows/{$theirs->id}", ['X-Tenant' => 't2'])->assertOk();
+        $this->getJson('/api/approval-admin/workflows', ['X-Tenant' => 't3'])->assertForbidden();
+    }
+
+    public function test_x_tenant_is_never_read_on_host_routes(): void
+    {
+        Route::middleware('api')->get('host/tenant', fn () => ['tenant' => app(IdentityResolver::class)->getTenantId()]);
+        $this->actingAs(new GenericUser(['id' => 'u1', 'tenant_id' => 't1']));
+
+        $this->getJson('/host/tenant', ['X-Tenant' => 't2'])->assertOk()->assertExactJson(['tenant' => 't1']);
     }
 
     public function test_rule_activation_requires_permission_and_retires_previous_version(): void
@@ -108,7 +128,7 @@ class SecureDefaultsTest extends TestCase
     public function test_shipped_identity_resolver_works_with_auth_user(): void
     {
         $shipped = require __DIR__.'/../../config/approval-flow.php';
-        $this->assertSame(SharedDbTenantResolver::class, $shipped['identity_resolver']);
+        $this->assertSame(AuthIdentityResolver::class, $shipped['identity_resolver']);
 
         $this->workflow('t1');
         Gate::define('Approval.Workflows.View', fn () => true);

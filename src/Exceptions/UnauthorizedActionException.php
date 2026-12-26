@@ -2,7 +2,10 @@
 
 namespace ESolution\ApprovalFlow\Exceptions;
 
+use ElgiborSolution\Support\Http\ApiResponse;
+use ElgiborSolution\Support\Http\PackageRoutes;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use RuntimeException;
 
 /**
@@ -24,8 +27,13 @@ class UnauthorizedActionException extends RuntimeException
     /**
      * Render the exception into an HTTP response.
      */
-    public function render(): JsonResponse
+    public function render(Request $request): JsonResponse
     {
+        // Envelope only on the package's own routes; services called from app routes keep the legacy body.
+        if (ApiResponse::enabled() && PackageRoutes::packageOf($request) !== null) {
+            return ApiResponse::error($this->getMessage(), $this->statusCode);
+        }
+
         return response()->json([
             'error' => 'Unauthorized',
             'message' => $this->getMessage(),

@@ -2,6 +2,8 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ElgiborSolution\Support\Tenancy\TenantResolver;
+use ESolution\ApprovalFlow\Contracts\SlaAction;
 use ESolution\ApprovalFlow\Models\ApprovalSlaRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use Illuminate\Support\Facades\Log;
@@ -38,7 +40,8 @@ class SlaService
                 ];
 
                 try {
-                    $this->executeAction($task, $slaRule);
+                    // The action (and the services it calls) act in the task's tenant.
+                    app(TenantResolver::class)->runAs($task->tenant_id, fn () => $this->executeAction($task, $slaRule));
                 } catch (\Throwable $e) {
                     Log::error('ApprovalFlow SLA: action failed', $breach + ['exception' => $e]);
                     $breach['error'] = $e->getMessage();
@@ -90,7 +93,7 @@ class SlaService
             );
         }
 
-        /** @var \ESolution\ApprovalFlow\Contracts\SlaAction $action */
+        /** @var SlaAction $action */
         $action = app($actionClass);
         $action->execute($task->instance_id, $task->id, $actionParams);
     }

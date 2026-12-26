@@ -3,8 +3,10 @@
 namespace ESolution\ApprovalFlow\Http\Middleware;
 
 use Closure;
+use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Drivers\NullIdentityResolver;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -42,7 +44,7 @@ class EnsureAuthenticated
         }
 
         // Even with a non-null resolver, check that the resolved actor is actually
-        // authenticated. SharedDbTenantResolver (and similar) return 'system' as
+        // authenticated. AuthIdentityResolver (and similar) return 'system' as
         // actorId when Auth::user() is null — that means the user is anonymous.
         $actorId = $resolver->getActorId();
         if ($actorId === 'system' || $actorId === '') {
@@ -56,6 +58,10 @@ class EnsureAuthenticated
 
     protected function unauthorizedResponse(string $message): Response
     {
+        if (ApiResponse::enabled()) {
+            throw new AuthenticationException($message);
+        }
+
         return response()->json([
             'error' => 'Authentication required',
             'message' => $message,

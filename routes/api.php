@@ -1,5 +1,6 @@
 <?php
 
+use ElgiborSolution\Support\Http\PackageRoutes;
 use ESolution\ApprovalFlow\Http\Controllers\ApprovalAdminController;
 use ESolution\ApprovalFlow\Http\Controllers\ApprovalController;
 use ESolution\ApprovalFlow\Http\Middleware\EnsureAuthenticated;
@@ -8,31 +9,30 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Approval Flow Public API Routes
+| Approval Flow routes: two sibling PackageRoutes::api() groups
 |--------------------------------------------------------------------------
 |
-| All state-changing endpoints are protected by EnsureAuthenticated
-| middleware by default, which rejects requests without a resolved identity.
-|
-| Middleware stack is configurable via approval-flow.routes.api_middleware.
-| Default: ['api', 'auth:api'].
+| config('approval-flow.routes'): prefix + middleware (approval API),
+| admin_prefix + admin_middleware (admin API). The package guards are
+| appended in code: EnsureAuthenticated (require_identity), RequireTenant
+| (api_require_tenant / admin_require_tenant) and a per-route `can:`
+| permission (approval-flow.permissions).
 |
 */
-$apiMiddleware = config('approval-flow.routes.api_middleware', ['api', 'auth:api']);
+$guards = function (array $stack, string $requireTenantKey): array {
+    if (config('approval-flow.routes.require_identity', true)) {
+        $stack[] = EnsureAuthenticated::class;
+    }
+    if (config("approval-flow.routes.{$requireTenantKey}", true)) {
+        $stack[] = RequireTenant::class;
+    }
 
-// Append EnsureAuthenticated unless explicitly disabled
-if (config('approval-flow.routes.require_identity', true)) {
-    $apiMiddleware[] = EnsureAuthenticated::class;
-}
-
-// Append RequireTenant for SaaS multi-tenant deployments
-if (config('approval-flow.routes.api_require_tenant', true)) {
-    $apiMiddleware[] = RequireTenant::class;
-}
+    return $stack;
+};
 
 $can = fn (string $key) => array_filter(['can:'.config("approval-flow.permissions.{$key}")], fn ($m) => $m !== 'can:');
 
-Route::prefix('api/approval')->middleware($apiMiddleware)->group(function () use ($can) {
+PackageRoutes::api('approval-flow', function () use ($can) {
     Route::post('/check', [ApprovalController::class, 'check']);
     Route::post('/submit', [ApprovalController::class, 'submit'])->middleware($can('requests_create'));
     Route::get('/pending', [ApprovalController::class, 'pending']);
@@ -49,28 +49,9 @@ Route::prefix('api/approval')->middleware($apiMiddleware)->group(function () use
         Route::post('/instant/challenge', [ApprovalController::class, 'instantChallenge']);
         Route::post('/instant/verify', [ApprovalController::class, 'instantVerify']);
     });
-});
+}, ['middleware' => $guards(config('approval-flow.routes.middleware', ['api', 'auth:api']), 'api_require_tenant')]);
 
-/*
-|--------------------------------------------------------------------------
-| Approval Flow Admin API Routes
-|--------------------------------------------------------------------------
-|
-| Protected by auth (admin_middleware), EnsureAuthenticated, RequireTenant
-| and a per-route permission (approval-flow.permissions, via `can:`).
-|
-*/
-$adminMiddleware = config('approval-flow.routes.admin_middleware', ['api', 'auth:api']);
-
-// Append package-level guards unless explicitly disabled
-if (config('approval-flow.routes.require_identity', true)) {
-    $adminMiddleware[] = EnsureAuthenticated::class;
-}
-if (config('approval-flow.routes.admin_require_tenant', true)) {
-    $adminMiddleware[] = RequireTenant::class;
-}
-
-Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(function () use ($can) {
+PackageRoutes::api('approval-flow', function () use ($can) {
     // Settings
     Route::get('/settings', [ApprovalAdminController::class, 'listSettings'])->middleware($can('settings_view'));
     Route::put('/settings', [ApprovalAdminController::class, 'updateSettings'])->middleware($can('settings_edit'));
@@ -90,4 +71,7 @@ Route::prefix('api/approval-admin')->middleware($adminMiddleware)->group(functio
     Route::get('/metrics', [ApprovalAdminController::class, 'metrics'])->middleware($can('metrics_view'));
     Route::get('/audit/verify', [ApprovalAdminController::class, 'verifyAudit'])->middleware($can('audit_view'));
     Route::get('/audit/checkpoints', [ApprovalAdminController::class, 'listCheckpoints'])->middleware($can('audit_view'));
-});
+}, [
+    'prefix' => trim((string) config('approval-flow.routes.admin_prefix', 'api/approval-admin'), '/'),
+    'middleware' => $guards(config('approval-flow.routes.admin_middleware', ['api', 'auth:api']), 'admin_require_tenant'),
+]);

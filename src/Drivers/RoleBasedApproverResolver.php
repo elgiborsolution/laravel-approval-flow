@@ -13,7 +13,7 @@ class RoleBasedApproverResolver implements ApproverResolver
      * Expects $params to contain 'role_ids' => [1, 2, 3]. Works with a many-to-many
      * `roles()` relation or a single `role()` relation (laravel-auth: users.roles_id).
      * Users are limited to the tenant when the users table has the configured
-     * `tenant_attribute` column.
+     * tenant column (laravel-support `elgibor.tenancy.user_attribute`, default tenant_id).
      *
      * @param  array{role_ids?: array<int|string>}  $params
      * @return array<int, array{type: string, id: string}>
@@ -33,7 +33,7 @@ class RoleBasedApproverResolver implements ApproverResolver
             return [];
         }
 
-        $tenantColumn = (string) config('approval-flow.tenant_attribute', 'tenant_id');
+        $tenantColumn = (string) config('elgibor.tenancy.user_attribute', 'tenant_id');
         $tenantScoped = Schema::connection($user->getConnectionName())->hasColumn($user->getTable(), $tenantColumn);
 
         return $userModel::query()

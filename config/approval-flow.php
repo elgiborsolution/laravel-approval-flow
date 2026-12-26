@@ -1,10 +1,10 @@
 <?php
 
+use ESolution\ApprovalFlow\Drivers\AuthIdentityResolver;
 use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
 use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
 use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
 use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
-use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
 
 return [
     /*
@@ -49,18 +49,12 @@ return [
     */
     'state_driver' => EloquentStateDriver::class,
     // Who is acting and in which tenant. The default reads auth()->user() (works
-    // with laravel-auth and any standard guard) and the user's tenant attribute.
+    // with laravel-auth and any standard guard); the tenant comes from
+    // elgibor-solution/laravel-support's TenantResolver (config/elgibor.php
+    // `tenancy`: user attribute ELGIBOR_TENANT_USER_ATTRIBUTE, Gate
+    // `elgibor.tenant-access`, X-Tenant only when that check passes).
     // null binds NullIdentityResolver: every HTTP request is rejected (401).
-    'identity_resolver' => SharedDbTenantResolver::class,
-
-    // User attribute holding the tenant (e.g. 'organization_id'). Also used to
-    // scope RoleBasedApproverResolver when the users table has that column.
-    'tenant_attribute' => 'tenant_id',
-
-    // Accept X-Tenant when NO user is authenticated (service-to-service behind
-    // your own token check). Off by default: the header is never trusted alone.
-    'trust_tenant_header_without_user' => false,
-    'tenant_resolver' => SharedDbTenantResolver::class,
+    'identity_resolver' => AuthIdentityResolver::class,
     'audit_anchor' => NullAuditAnchor::class,
 
     /*
@@ -302,38 +296,40 @@ return [
     | Route Configuration
     |--------------------------------------------------------------------------
     |
-    | Configure middleware stacks and tenant enforcement for package routes.
+    | Two sibling route groups: the approval API (prefix, middleware) and the
+    | admin API (admin_prefix, admin_middleware). Set 'enabled' => false to
+    | register no routes.
     |
     | Both stacks authenticate with the `api` guard by default. Use another
     | guard if needed, e.g. ['api', 'auth:sanctum']. EnsureAuthenticated is
     | also appended (via 'require_identity'). Every admin route additionally
     | requires the permission listed under 'permissions'.
     |
-    | For SaaS multi-tenant deployments, enable api_require_tenant to ensure
-    | all submissions carry tenant context (prevents null-tenant instances):
-    |
-    |   'api_require_tenant' => true,
+    | For SaaS multi-tenant deployments keep api_require_tenant on so that all
+    | submissions carry tenant context (prevents null-tenant instances).
     |
     */
     'routes' => [
         'enabled' => true,
 
-        // Middleware for public approval API (/api/approval/*)
-        'api_middleware' => ['api', 'auth:api'],
+        // Approval API (/api/approval/*)
+        'prefix' => 'api/approval',
+        'middleware' => ['api', 'auth:api'],
 
-        // Middleware for admin API (/api/approval-admin/*)
+        // Admin API (/api/approval-admin/*)
+        'admin_prefix' => 'api/approval-admin',
         'admin_middleware' => ['api', 'auth:api'],
-
-        // Require a tenant (resolved by the IdentityResolver from the authenticated user) on admin routes
-        'admin_require_tenant' => true,
-
-        // Require a resolved tenant on public API routes (SaaS hardening)
-        // When true, submit/check/approve/etc. all require tenant context.
-        // Set to false only for single-tenant or system-level use cases.
-        'api_require_tenant' => true,
 
         // Require authenticated identity on all routes (defense-in-depth)
         // Rejects requests when IdentityResolver returns system/system
         'require_identity' => true,
+
+        // Require a resolved tenant on approval API routes (SaaS hardening)
+        // When true, submit/check/approve/etc. all require tenant context.
+        // Set to false only for single-tenant or system-level use cases.
+        'api_require_tenant' => true,
+
+        // Require a tenant (resolved from the authenticated user) on admin routes
+        'admin_require_tenant' => true,
     ],
 ];

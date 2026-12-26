@@ -3,7 +3,9 @@
 namespace ESolution\ApprovalFlow\Http\Middleware;
 
 use Closure;
+use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -17,8 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Without this middleware, tenant-scoped queries silently degrade to
  * system-level (null tenant_id), creating data isolation gaps in SaaS.
  *
- * Tenant is resolved by the IdentityResolver (from the authenticated user),
- * never from a raw X-Tenant header.
+ * Tenant is resolved by the IdentityResolver (default: laravel-support TenantResolver);
+ * a raw X-Tenant header is never trusted on its own.
  */
 class RequireTenant
 {
@@ -27,6 +29,10 @@ class RequireTenant
         $tenantId = app(IdentityResolver::class)->getTenantId();
 
         if (empty($tenantId)) {
+            if (ApiResponse::enabled()) {
+                throw new AuthorizationException('This endpoint requires a tenant, and none could be resolved for the authenticated user.');
+            }
+
             return response()->json([
                 'error' => 'Tenant context required',
                 'message' => 'This endpoint requires a tenant, and none could be resolved for the authenticated user.',

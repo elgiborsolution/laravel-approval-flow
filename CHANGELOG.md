@@ -2,6 +2,38 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [2.0.0] - 2026-12-26
+
+### Breaking
+See [UPGRADE.md](UPGRADE.md#from-1x-to-20) for every change with a diff.
+- Requires `elgibor-solution/laravel-support` ^1.1 (routes, response envelope, tenancy, legacy-config checks).
+- Routes config: `routes.prefix` (`api/approval`), `routes.middleware` (was `routes.api_middleware`) and
+  `routes.admin_prefix` (`api/approval-admin`); routes registered with `PackageRoutes::api()`. URLs, middleware and
+  route names are unchanged with the defaults.
+- Tenancy: `Drivers\SharedDbTenantResolver` renamed `Drivers\AuthIdentityResolver`; the tenant comes from
+  laravel-support's `TenantResolver::current()`. A foreign `X-Tenant` header is now 403 (was ignored). Removed config
+  `tenant_attribute` (use `ELGIBOR_TENANT_USER_ATTRIBUTE`), `trust_tenant_header_without_user` (use the
+  `elgibor.trusted_tenant` request attribute) and `tenant_resolver`, and the unused `Contracts\TenantConnectionResolver`.
+  Customized removed keys throw `LegacyConfigException` (HTTP, workers, scheduled commands, `route:cache`); only
+  maintenance commands such as `package:discover`, `vendor:publish` and `approval:install` warn. Outside HTTP the
+  tenant is never the auth guard's user: background callers use `TenantResolver::runAs()`.
+- Outbox events are dispatched as classes `Events\ApprovalSubmitted`, `ApprovalStepAdvanced`, `ApprovalCompleted`,
+  `ApprovalNeedsAttention` (base `ApprovalEvent`, with the row's `tenantId`) instead of string events; string and
+  wildcard (`approval.*`) listeners stop firing. Unknown types and malformed payloads are marked failed without retry.
+- `UnauthorizedActionException::render()` takes the request (`render(Request $request)`).
+- Rule engine: `>`, `>=`, `<`, `<=` match only plain decimal operands (no float casts): null values and floats
+  that stringify to exponent notation no longer match.
+
+### Added
+- Optional response envelope (`ELGIBOR_RESPONSE_ENVELOPE=true`): `{status, message, data, errors}` (+ `meta` on the
+  workflow, rule and checkpoint lists) on every route, errors rendered as the envelope. Off by default: responses
+  are byte-identical to 1.2.2 (golden tests in `tests/Fixtures/legacy`).
+- `approval:install` command.
+- `approval:process-outbox` and `approval:check-sla` run each row inside its tenant (`TenantResolver::runAs()`).
+- PHPStan level 5 (baseline), money lint, README lint and the 4-cell CI matrix (PHP 8.3/8.4 × Laravel 12/13);
+  dependabot, CODEOWNERS, `UPGRADE.md`.
+- `docs/openapi.json` documents both response shapes.
+
 ## [1.2.2] - 2026-12-26
 
 ### Changed

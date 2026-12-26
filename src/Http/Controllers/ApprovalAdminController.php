@@ -3,6 +3,7 @@
 namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use Dedoc\Scramble\Attributes\QueryParameter;
+use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
@@ -27,7 +28,7 @@ class ApprovalAdminController extends Controller
         protected IdentityResolver $identityResolver,
     ) {}
 
-    /** Tenant of the authenticated user — never the raw X-Tenant header. */
+    /** TenantResolver::current(): the user's tenant, or an X-Tenant/route tenant the gate allows on these routes. */
     protected function tenantId(): ?string
     {
         return $this->identityResolver->getTenantId();
@@ -47,13 +48,9 @@ class ApprovalAdminController extends Controller
      */
     public function listSettings(Request $request): JsonResponse
     {
-        $tenantId = $this->tenantId();
+        $settings = ['mode' => $this->configResolver->resolveMode($this->tenantId())];
 
-        return response()->json([
-            'data' => [
-                'mode' => $this->configResolver->resolveMode($tenantId),
-            ],
-        ]);
+        return ApiResponse::enabled() ? ApiResponse::success($settings) : response()->json(['data' => $settings]);
     }
 
     /**
@@ -77,7 +74,7 @@ class ApprovalAdminController extends Controller
             module: $request->input('module'),
         );
 
-        return response()->json(['message' => 'Setting updated']);
+        return ApiResponse::enabled() ? ApiResponse::success(null, 'Setting updated') : response()->json(['message' => 'Setting updated']);
     }
 
     /**
@@ -91,7 +88,7 @@ class ApprovalAdminController extends Controller
             ->orderByDesc('created_at')
             ->paginate(20);
 
-        return response()->json($workflows);
+        return ApiResponse::enabled() ? ApiResponse::paginated($workflows) : response()->json($workflows);
     }
 
     /**
@@ -103,7 +100,7 @@ class ApprovalAdminController extends Controller
             ->tap(fn ($q) => $this->scopeTenant($q))
             ->findOrFail($id);
 
-        return response()->json(['data' => $workflow]);
+        return ApiResponse::enabled() ? ApiResponse::success($workflow) : response()->json(['data' => $workflow]);
     }
 
     /**
@@ -151,7 +148,7 @@ class ApprovalAdminController extends Controller
             ]);
         }
 
-        return response()->json(['data' => $workflow->load('steps')], 201);
+        return ApiResponse::enabled() ? ApiResponse::created($workflow->load('steps')) : response()->json(['data' => $workflow->load('steps')], 201);
     }
 
     /**
@@ -165,7 +162,7 @@ class ApprovalAdminController extends Controller
             ->findOrFail($id);
 
         if ($workflow->status !== 'draft') {
-            return response()->json(['error' => 'Only draft workflows can be published'], 422);
+            return ApiResponse::enabled() ? ApiResponse::error('Only draft workflows can be published', 422) : response()->json(['error' => 'Only draft workflows can be published'], 422);
         }
 
         DB::transaction(function () use ($workflow) {
@@ -180,7 +177,7 @@ class ApprovalAdminController extends Controller
             $workflow->save();
         });
 
-        return response()->json(['data' => $workflow->fresh()]);
+        return ApiResponse::enabled() ? ApiResponse::success($workflow->fresh()) : response()->json(['data' => $workflow->fresh()]);
     }
 
     /**
@@ -194,7 +191,7 @@ class ApprovalAdminController extends Controller
             ->orderByDesc('created_at')
             ->paginate(20);
 
-        return response()->json($rules);
+        return ApiResponse::enabled() ? ApiResponse::paginated($rules) : response()->json($rules);
     }
 
     /**
@@ -219,9 +216,9 @@ class ApprovalAdminController extends Controller
             $workflow = ApprovalWorkflow::find($request->input('workflow_id'));
 
             if ($workflow && $workflow->tenant_id !== $tenantId) {
-                return response()->json([
-                    'error' => 'Workflow does not belong to this tenant',
-                ], 403);
+                return ApiResponse::enabled()
+                    ? ApiResponse::error('Workflow does not belong to this tenant', 403)
+                    : response()->json(['error' => 'Workflow does not belong to this tenant'], 403);
             }
         }
 
@@ -238,7 +235,7 @@ class ApprovalAdminController extends Controller
             'priority' => $request->input('priority', 100),
         ]);
 
-        return response()->json(['data' => $rule], 201);
+        return ApiResponse::enabled() ? ApiResponse::created($rule) : response()->json(['data' => $rule], 201);
     }
 
     /**
@@ -250,12 +247,12 @@ class ApprovalAdminController extends Controller
         $rule = ApprovalRule::query()->tap(fn ($q) => $this->scopeTenant($q))->findOrFail($id);
 
         if ($rule->status !== 'draft') {
-            return response()->json(['error' => 'Only draft rules can be activated'], 422);
+            return ApiResponse::enabled() ? ApiResponse::error('Only draft rules can be activated', 422) : response()->json(['error' => 'Only draft rules can be activated'], 422);
         }
 
         $workflowOk = ApprovalWorkflow::active()->tap(fn ($q) => $this->scopeTenant($q))->whereKey($rule->workflow_id)->exists();
         if (! $workflowOk) {
-            return response()->json(['error' => 'The rule\'s workflow must be active and belong to this tenant'], 422);
+            return ApiResponse::enabled() ? ApiResponse::error('The rule\'s workflow must be active and belong to this tenant', 422) : response()->json(['error' => 'The rule\'s workflow must be active and belong to this tenant'], 422);
         }
 
         // One active version per (tenant, module, slug): retire the previous one
@@ -270,7 +267,7 @@ class ApprovalAdminController extends Controller
             $rule->save();
         });
 
-        return response()->json(['data' => $rule->fresh()]);
+        return ApiResponse::enabled() ? ApiResponse::success($rule->fresh()) : response()->json(['data' => $rule->fresh()]);
     }
 
     /**
@@ -286,7 +283,7 @@ class ApprovalAdminController extends Controller
 
         $history = $this->metricsService->getHistory($tenantId, $module, $limit);
 
-        return response()->json(['data' => $history]);
+        return ApiResponse::enabled() ? ApiResponse::success($history) : response()->json(['data' => $history]);
     }
 
     /**
@@ -301,7 +298,7 @@ class ApprovalAdminController extends Controller
 
         $result = $this->auditService->verifyChain($request->input('instance_id'));
 
-        return response()->json(['data' => $result]);
+        return ApiResponse::enabled() ? ApiResponse::success($result) : response()->json(['data' => $result]);
     }
 
     /**
@@ -315,6 +312,6 @@ class ApprovalAdminController extends Controller
             ->orderByDesc('created_at')
             ->paginate(20);
 
-        return response()->json($checkpoints);
+        return ApiResponse::enabled() ? ApiResponse::paginated($checkpoints) : response()->json($checkpoints);
     }
 }

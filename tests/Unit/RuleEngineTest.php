@@ -231,4 +231,25 @@ class RuleEngineTest extends TestCase
         $this->assertTrue($engine->cmp('1e3', '==', '1000'));
         $this->assertFalse($engine->cmp('abc', '>', 5));
     }
+
+    public function test_ordering_operators_need_two_plain_decimals(): void
+    {
+        $engine = new class extends RuleEngine
+        {
+            public function cmp(mixed $a, string $op, mixed $b): bool
+            {
+                return $this->compareValues($a, $op, $b);
+            }
+        };
+
+        // 2.0: no float casts. Exponents, dates, words or arrays never satisfy >, >=, <, <=.
+        foreach (['>', '>=', '<', '<='] as $op) {
+            $this->assertFalse($engine->cmp('1e3', $op, '1'), "1e3 {$op} 1");
+            $this->assertFalse($engine->cmp('2027-01-01', $op, '2026-01-01'), "date {$op}");
+            $this->assertFalse($engine->cmp(null, $op, 0), "null {$op} 0");
+            $this->assertFalse($engine->cmp(['1'], $op, 0), "array {$op} 0");
+            $this->assertFalse($engine->cmp(1e20, $op, 1), "large float (cast to '1.0E+20') {$op} 1");
+        }
+        $this->assertTrue($engine->cmp('2', '>', '1'));
+    }
 }

@@ -17,7 +17,7 @@ class RoleBasedApproverResolverTest extends TestCase
             ['id' => 11, 'roles_id' => 1, 'organization_id' => 'org-b'],
             ['id' => 12, 'roles_id' => 2, 'organization_id' => 'org-a'],
         ]);
-        config(['auth.providers.users.model' => RbUser::class, 'approval-flow.tenant_attribute' => 'organization_id']);
+        config(['auth.providers.users.model' => RbUser::class, 'elgibor.tenancy.user_attribute' => 'organization_id']);
 
         $approvers = (new RoleBasedApproverResolver)->resolve(['role_ids' => [1]], 'org-a');
 
