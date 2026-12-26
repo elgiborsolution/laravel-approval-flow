@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.2.1] - 2026-12-26
+
+### Documentation
+- README / AGENTS.md: the approval mode setting key is `approval_flow`; documented the
+  `PUT /api/approval-admin/settings` body and `GET` response.
+- README / AGENTS.md: the status column gets `rejected` only when `rejection_target` is `draft` (or the
+  previous/specific step does not exist); otherwise the request returns to that step and stays `pending_approval`.
+
 ## [1.2.0] - 2026-12-26
 
 ### Added
