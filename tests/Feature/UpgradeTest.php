@@ -57,7 +57,7 @@ class UpgradeTest extends TestCase
             $this->assertStringContainsString('approval-flow.trust_tenant_header_without_user', $e->getMessage());
         }
 
-        foreach (['approval:check-sla', 'approval:process-outbox', 'queue:work', 'route:cache'] as $command) {
+        foreach (['approval:check-sla', 'approval:process-outbox', 'queue:work', 'route:cache', 'passport:install', 'other:install'] as $command) {
             try {
                 $this->bootProviderAgain(console: true, command: $command);
                 $this->fail("expected LegacyConfigException in {$command}");

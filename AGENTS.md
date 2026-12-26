@@ -5,14 +5,14 @@ Database-driven, multi-tenant approval workflow engine for Laravel (rules → wo
 ## Install
 
 ```bash
-composer require e-solution/laravel-approval-flow            # pulls elgibor-solution/laravel-support ^1.0
+composer require e-solution/laravel-approval-flow            # pulls elgibor-solution/laravel-support ^1.1
 php artisan approval:install                                 # publishes approval-flow-config, prints permissions + next steps
 php artisan vendor:publish --tag=approval-flow-migrations   # optional, only to customize
 php artisan migrate
 ```
 
 - Migrations are **auto-loaded** by the service provider (`loadMigrationsFrom`); publishing is optional.
-- Requires PHP ^8.3, `ext-bcmath`, Laravel 12/13, `elgibor-solution/laravel-support` ^1.0. No own env variables; laravel-support's `ELGIBOR_RESPONSE_ENVELOPE` (default false) and `ELGIBOR_TENANT_USER_ATTRIBUTE` (default `tenant_id`) apply.
+- Requires PHP ^8.3, `ext-bcmath`, Laravel 12/13, `elgibor-solution/laravel-support` ^1.1. No own env variables; laravel-support's `ELGIBOR_RESPONSE_ENVELOPE` (default false) and `ELGIBOR_TENANT_USER_ATTRIBUTE` (default `tenant_id`) apply.
 - Must be true in the host app: an `api` auth guard (default route middleware is `['api', 'auth:api']`), users carrying the tenant in the `elgibor.tenancy.user_attribute` column (default `tenant_id`), approvable models with the `default_status_field` column (default `status_txt`) registered in `approvable_types`.
 - Schedule `approval:process-outbox`, `approval:check-sla`, `approval:anchor-audit`, `approval:metrics-snapshot`, `approval:purge-retained` (see README "Scheduler Setup").
 

@@ -88,7 +88,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 
 - **PHP** ≥ 8.3
 - **Laravel** 12.x or 13.x
-- **elgibor-solution/laravel-support** ^1.0 (installed with the package: routes, response envelope, tenancy)
+- **elgibor-solution/laravel-support** ^1.1 (installed with the package: routes, response envelope, tenancy)
 - **Database** MySQL 8+ (for generated columns) or PostgreSQL 14+
 
 ---

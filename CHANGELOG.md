@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Breaking
 See [UPGRADE.md](UPGRADE.md#from-1x-to-20) for every change with a diff.
-- Requires `elgibor-solution/laravel-support` ^1.0 (routes, response envelope, tenancy, legacy-config checks).
+- Requires `elgibor-solution/laravel-support` ^1.1 (routes, response envelope, tenancy, legacy-config checks).
 - Routes config: `routes.prefix` (`api/approval`), `routes.middleware` (was `routes.api_middleware`) and
   `routes.admin_prefix` (`api/approval-admin`); routes registered with `PackageRoutes::api()`. URLs, middleware and
   route names are unchanged with the defaults.

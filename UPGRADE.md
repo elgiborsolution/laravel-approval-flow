@@ -2,12 +2,13 @@
 
 ## From 1.x to 2.0
 
-Requires elgibor-solution/laravel-support ^1.0 (from Packagist), PHP ^8.3, Laravel 12 or 13.
+Requires elgibor-solution/laravel-support ^1.1 (from Packagist), PHP ^8.3, Laravel 12 or 13.
 
 Customized removed keys throw `LegacyConfigException` until they are moved: on HTTP requests, in queue workers,
 scheduled commands (`approval:process-outbox`, `approval:check-sla`), `route:cache`/`optimize`/`config:cache` and
 `migrate`. Only maintenance commands (`package:discover`, `vendor:publish`, `config:clear`, `cache:clear`,
-`optimize:clear`, `route:clear`, `about`, `list`, `help`, `approval:install`) warn instead, so you can fix the config.
+`optimize:clear`, `route:clear`, `about`, `list`, `help`) and this package's own `approval:install` warn instead, so
+you can fix the config. Any other `*:install` (e.g. `passport:install`) throws.
 Untouched values from an old published config (same as the 1.x defaults) are ignored.
 
 ### Config: routes
@@ -31,7 +32,8 @@ The route prefixes moved into config (same defaults, same URLs, middleware and r
 A 1.x published `config/approval-flow.php` replaces the whole `routes` array, so it has no `prefix`: the app then
 throws `LegacyConfigException` by the rules above (so `route:cache` cannot cache a route table without the approval
 routes); maintenance commands warn and register no approval routes. Republish
-(`php artisan approval:install --force`) or apply the diff.
+with `php artisan approval:install --force` (it only warns about the old config, then overwrites it with the 2.0
+file; re-apply your customizations) or apply the diff.
 
 ### Config: tenancy
 

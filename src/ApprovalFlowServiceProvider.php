@@ -15,6 +15,8 @@ class ApprovalFlowServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/approval-flow.php', 'approval-flow');
+        // Stale config only warns in our own install command (any other *:install throws).
+        LegacyConfig::installCommand('approval-flow', 'approval:install');
 
         $this->registerBindings();
         $this->registerServices();
