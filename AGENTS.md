@@ -61,11 +61,22 @@ Admin: prefix `/api/approval-admin`, middleware `routes.admin_middleware` + `Ens
 | GET | /api/approval-admin/audit/verify | Approval.AuditLogs.View | Verify hash chain |
 | GET | /api/approval-admin/audit/checkpoints | Approval.AuditLogs.View | List checkpoints |
 
+Settings API: the approval mode is stored under key **`approval_flow`** (`ConfigResolver::resolveMode` reads only that
+key). `PUT /api/approval-admin/settings` body: `{"key": "approval_flow", "value": "none|regular|instant", "module": "<optional>"}`
+— written for the caller's tenant (tenant-global, or tenant+module when `module` is set). `key`/`value` are only
+validated as strings: any other key is stored but ignored for the mode, and an unknown mode value resolves to `none`.
+`GET /api/approval-admin/settings` returns `{"data": {"mode": "..."}}`, the tenant-global mode (no module).
+
+Rejection: the approvable's status column gets `rejected` (instance `state` = `rejected`) only when the workflow's
+`rejection_target` is `draft` (default), or when `previous_step` / `specific_step` has no target step to return to.
+Otherwise the instance stays `pending` (status column unchanged, `pending_approval`) and new tasks are created for
+the previous/specified step.
+
 Abilities come from `config('approval-flow.permissions.*')`; setting `permissions.requests_create` to null drops the guard on submit.
 
 ## Config (`config/approval-flow.php`)
 
-- `default_mode` — `none` / `regular` / `instant` when no DB setting exists.
+- `default_mode` — `none` / `regular` / `instant` when no DB setting with key `approval_flow` exists.
 - `table_prefix`, `default_status_field` — table prefix; host model status column.
 - `state_driver`, `identity_resolver`, `tenant_resolver`, `audit_anchor`, `auth_verifier` — driver classes.
 - `tenant_attribute`, `trust_tenant_header_without_user` — user tenant column; accept `X-Tenant` only when no user (default false).

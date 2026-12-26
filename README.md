@@ -144,7 +144,7 @@ Users without a tenant value get 403 on tenant-required routes (`api_require_ten
 
 ### 5. Host model requirements
 
-- **Status column:** `EloquentStateDriver` writes `pending_approval` / `approved` / `rejected` / `cancelled` to the column named by `default_status_field` (default `status_txt`) on the approvable model. Add that column, change the setting, or bind your own `state_driver`.
+- **Status column:** `EloquentStateDriver` writes `pending_approval` / `approved` / `rejected` / `cancelled` to the column named by `default_status_field` (default `status_txt`) on the approvable model. Add that column, change the setting, or bind your own `state_driver`. `rejected` is written only when the workflow's `rejection_target` is `draft` (default) or `previous_step` / `specific_step` has no step to return to; otherwise a rejection sends the request back to that step and the column stays `pending_approval`.
 - **Register approvables** in `approvable_types` with their tenant column (see [Check & Submit](#5-check--submit-approvals)).
 - **Approvers:** the built-in `role` resolver reads `auth.providers.users.model` with either a `roles()` (many-to-many) or `role()` (laravel-auth, `users.roles_id`) relation, limited to the tenant when the users table has the `tenant_attribute` column.
 - **Rules** created via the admin API start as `draft`; activate them with `POST /api/approval-admin/rules/{id}/activate`.
@@ -175,6 +175,20 @@ Modes are resolved with **5-level precedence** (most specific wins):
 3. **System + Module** — system-wide, per-module
 4. **System Global** — system-wide default
 5. **Config File** — package default (`default_mode`)
+
+DB levels are rows in `approval_settings` with key **`approval_flow`**. Set the caller's tenant mode via the admin API
+(`Approval.Settings.Edit`); add `module` for a per-module override:
+
+```bash
+curl -X PUT http://your-app/api/approval-admin/settings \
+  -H "Content-Type: application/json" -H "Authorization: Bearer <token>" \
+  -d '{"key": "approval_flow", "value": "regular", "module": "purchasing"}'
+```
+
+`key` and `value` are only validated as strings: another key is stored but never read as the mode, and a value
+other than `none` / `regular` / `instant` resolves to `none`. `GET /api/approval-admin/settings` returns
+`{"data": {"mode": "regular"}}` for the caller's tenant (tenant-global, no module). From PHP:
+`app(ESolution\ApprovalFlow\Services\ConfigResolver::class)->set('approval_flow', 'regular', $tenantId, $module)`.
 
 ### Multi-Tenancy
 
@@ -554,7 +568,7 @@ All routes are prefixed with `/api/approval-admin`, require an authenticated use
 | Method | Endpoint | Description | Permission |
 |---|---|---|---|
 | `GET` | `/settings` | Get current approval mode | `Approval.Settings.View` |
-| `PUT` | `/settings` | Update settings (`key`, `value`, `module?`) | `Approval.Settings.Edit` |
+| `PUT` | `/settings` | Update a setting for the caller's tenant (`key`, `value`, `module?`); mode key is `approval_flow` (see [Approval Modes](#approval-modes)) | `Approval.Settings.Edit` |
 | `GET` | `/workflows` | List workflows (paginated) | `Approval.Workflows.View` |
 | `POST` | `/workflows` | Create a new workflow with steps | `Approval.Workflows.Create` |
 | `GET` | `/workflows/{id}` | Show workflow details with steps & SLA rules | `Approval.Workflows.View` |
