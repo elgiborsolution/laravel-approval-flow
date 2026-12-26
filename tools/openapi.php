@@ -32,6 +32,8 @@ require $root.'/vendor/autoload.php';
 
 // ---- KNOBS (package-specific) ---------------------------------------------------------------
 $knobs = [
+    // Service providers to boot (null = composer.json extra.laravel.providers).
+    'providers' => null,
     // Config set before the provider boots: turn on every conditionally registered route and use
     // the production default middleware, so the spec describes the full, secure surface.
     'config' => [
@@ -39,6 +41,8 @@ $knobs = [
     ],
     // Extra URI prefixes to document (closure routes / controllers outside the package namespace).
     'paths' => [],
+    // Abilities checked inside controllers/services (not `can:` middleware): 'METHOD uri' => ability.
+    'abilities' => [],
     // Webhook routes: URI prefix => request header carrying the signature.
     'webhooks' => [],
     // Migrations to run on in-memory sqlite so Scramble can read model columns ([] = skip).
@@ -62,7 +66,7 @@ $app = Application::create(
     ])),
     options: ['extra' => [
         'dont-discover' => ['*'],
-        'providers' => [...$composer['extra']['laravel']['providers'] ?? [], ScrambleServiceProvider::class],
+        'providers' => [...$knobs['providers'] ?? $composer['extra']['laravel']['providers'] ?? [], ScrambleServiceProvider::class],
     ]],
 );
 if ($paths = array_filter($knobs['migrations'], 'is_dir')) {
@@ -78,7 +82,9 @@ Scramble::configure()
         $notes = [];
         $abilities = collect($routeInfo->route->gatherMiddleware())
             ->filter(fn ($m) => is_string($m) && str_starts_with($m, 'can:'))
-            ->map(fn ($m) => explode(',', substr($m, 4))[0])->values()->all();
+            ->map(fn ($m) => explode(',', substr($m, 4))[0])
+            ->push(...(array) ($knobs['abilities'][strtoupper($operation->method).' '.$routeInfo->route->uri()] ?? []))
+            ->values()->all();
         if ($abilities) {
             $operation->setExtensionProperty('permission', count($abilities) === 1 ? $abilities[0] : $abilities);
             $notes[] = 'Requires permission: `'.implode('`, `', $abilities).'`.';
