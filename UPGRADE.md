@@ -2,10 +2,13 @@
 
 ## From 1.x to 2.0
 
-Requires elgibor-solution/laravel-support ^1.0 (installed automatically), PHP ^8.3, Laravel 12 or 13.
+Requires elgibor-solution/laravel-support ^1.0 (from Packagist), PHP ^8.3, Laravel 12 or 13.
 
-Customized removed keys make HTTP requests and queue jobs fail with `LegacyConfigException` (artisan only warns)
-until they are moved. Untouched values from an old published config (same as the 1.x defaults) are ignored.
+Customized removed keys throw `LegacyConfigException` until they are moved: on HTTP requests, in queue workers,
+scheduled commands (`approval:process-outbox`, `approval:check-sla`), `route:cache`/`optimize`/`config:cache` and
+`migrate`. Only maintenance commands (`package:discover`, `vendor:publish`, `config:clear`, `cache:clear`,
+`optimize:clear`, `route:clear`, `about`, `list`, `help`, `approval:install`) warn instead, so you can fix the config.
+Untouched values from an old published config (same as the 1.x defaults) are ignored.
 
 ### Config: routes
 
@@ -25,8 +28,9 @@ The route prefixes moved into config (same defaults, same URLs, middleware and r
  ],
 ```
 
-A 1.x published `config/approval-flow.php` replaces the whole `routes` array, so it has no `prefix`: HTTP requests
-then fail with `LegacyConfigException` and artisan warns and registers no approval routes. Republish
+A 1.x published `config/approval-flow.php` replaces the whole `routes` array, so it has no `prefix`: the app then
+throws `LegacyConfigException` by the rules above (so `route:cache` cannot cache a route table without the approval
+routes); maintenance commands warn and register no approval routes. Republish
 (`php artisan approval:install --force`) or apply the diff.
 
 ### Config: tenancy
@@ -67,6 +71,9 @@ then fail with `LegacyConfigException` and artisan warns and registers no approv
 - A user whose own tenant differs from the initialized stancl/tenancy tenant gets 403 (1.x used the user's tenant).
 - `approval:process-outbox` and `approval:check-sla` run each row inside its tenant (`TenantResolver::runAs()`), so
   listeners and SLA actions see that tenant from the `IdentityResolver` / `TenantResolver`.
+- Outside an HTTP request the tenant is never taken from the auth guard's user (`Auth::setUser()` in a job is not a
+  tenant): your own jobs and commands that call the approval services wrap the work in
+  `app(TenantResolver::class)->runAs($tenantId, fn () => ...)`.
 
 ### Events
 
@@ -90,14 +97,25 @@ Outbox rows are dispatched as event classes instead of string events (rows and `
 | `approval.needs_attention` | `ApprovalNeedsAttention` |
 
 Payload keys map to properties: `instance_id` → `instanceId`, `approvable_type` → `approvableType`,
-`approvable_id` → `approvableId`, `state`, `current_step_id` → `currentStepId`. A row with an unknown type is marked
-`failed` without retry.
+`approvable_id` → `approvableId`, `state`, `current_step_id` → `currentStepId`, plus the row's `tenantId` (null =
+system level). Listeners run synchronously inside that tenant; a queued listener runs later in a worker, so it wraps
+its work in `app(TenantResolver::class)->runAs($event->tenantId, fn () => ...)`. A row with an unknown type or a
+malformed payload is marked `failed` without retry.
+
+- String listeners stop firing, including wildcards: `Event::listen('approval.*', ...)` and
+  `Event::listen('approval.completed', ...)` receive nothing in 2.0.
+- Listen to the concrete classes. `Event::listen(ApprovalEvent::class, ...)` never fires (Laravel matches listeners by
+  class and interface, not parent class); to catch all four, pass `array_values(ApprovalEvent::TYPES)`.
 
 ### Rule engine
 
 `>`, `>=`, `<`, `<=` no longer cast operands to float: they match only when both sides are plain decimal numbers
 (compared exactly with bcmath). Rules that compared dates, exponent notation or other non-numeric values with these
-operators no longer match; store such values as plain numbers.
+operators no longer match; store such values as plain numbers. In particular:
+
+- A null or missing value never matches (1.x cast null to 0, so `null < 100` matched).
+- PHP floats are compared by their string form; large ones (about 1e14 and up) and tiny ones (below 1e-4) become
+  exponent notation (`1.0E+20`) and never match. Pass amounts as decimal strings or ints.
 
 ### Commands
 
@@ -122,6 +140,11 @@ Unchanged by default. With `ELGIBOR_RESPONSE_ENVELOPE=true`:
 
 Validation errors keep `message` + `errors`; 404s say `Not found.` (never the model class); 5xx say `Server error.`
 unless `app.debug`. `UnauthorizedActionException` thrown from your own routes keeps its 1.x body.
+
+### Exceptions
+
+`UnauthorizedActionException::render()` now takes the request: `render(Request $request): JsonResponse`. Subclasses
+that override it must add the parameter; code that calls `render()` directly must pass the request.
 
 
 ## From 0.x to 1.0 (security hardening)

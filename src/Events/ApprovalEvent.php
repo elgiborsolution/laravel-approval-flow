@@ -27,6 +27,8 @@ abstract class ApprovalEvent
         public readonly string $approvableId,
         public readonly string $state,
         public readonly ?string $currentStepId,
+        /** Tenant of the outbox row (null = system level); queued listeners pass it to TenantResolver::runAs(). */
+        public readonly ?string $tenantId = null,
     ) {}
 
     /**
@@ -34,13 +36,22 @@ abstract class ApprovalEvent
      *
      * @param  array<string, mixed>  $payload
      *
-     * @throws InvalidArgumentException unknown event type
+     * @throws InvalidArgumentException unknown event type or malformed payload
      */
-    public static function fromOutbox(string $type, array $payload): static
+    public static function fromOutbox(string $type, array $payload, ?string $tenantId = null): static
     {
         $class = self::TYPES[$type] ?? null;
         if ($class === null || ! is_a($class, static::class, true)) {
             throw new InvalidArgumentException("Unknown approval outbox event type '{$type}'.");
+        }
+        foreach (['instance_id', 'approvable_type', 'approvable_id', 'state'] as $key) {
+            if (! isset($payload[$key]) || ! is_scalar($payload[$key])) {
+                throw new InvalidArgumentException("Malformed approval outbox payload: '{$key}' is missing.");
+            }
+        }
+        $step = $payload['current_step_id'] ?? null;
+        if ($step !== null && ! is_scalar($step)) {
+            throw new InvalidArgumentException("Malformed approval outbox payload: 'current_step_id' is not a scalar.");
         }
 
         $event = new $class(
@@ -48,7 +59,8 @@ abstract class ApprovalEvent
             (string) $payload['approvable_type'],
             (string) $payload['approvable_id'],
             (string) $payload['state'],
-            isset($payload['current_step_id']) ? (string) $payload['current_step_id'] : null,
+            $step === null ? null : (string) $step,
+            $tenantId,
         );
 
         return $event; // @phpstan-ignore return.type (is_a() above guarantees static)

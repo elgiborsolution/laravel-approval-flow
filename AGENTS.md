@@ -115,7 +115,7 @@ State changes write rows to the `approval_outbox` table inside the same transact
 | `ApprovalCompleted` | `approval.completed` | All steps approved (incl. instant approval) |
 | `ApprovalNeedsAttention` | `approval.needs_attention` | Step has no eligible approver (requester is the only one, no `fallback_approver`) |
 
-All extend abstract `ApprovalEvent` (`Dispatchable`; `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId`; `static fromOutbox(string $type, array $payload): static`; `ApprovalEvent::TYPES` maps type → class). Listen per class (Laravel does not match parent classes).
+All extend abstract `ApprovalEvent` (`Dispatchable`; `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId, ?string $tenantId`; `static fromOutbox(string $type, array $payload, ?string $tenantId = null): static`, `InvalidArgumentException` on unknown type or malformed payload → row failed without retry; `ApprovalEvent::TYPES` maps type → class). Listen per class (Laravel does not match parent classes). Queued listeners: `TenantResolver::runAs($event->tenantId, ...)` (the tenant is never read from the auth guard outside HTTP).
 Row payload: `instance_id`, `approvable_type`, `approvable_id`, `state`, `current_step_id`. Disabled entirely when `outbox.enabled` is false. No webhooks/callbacks.
 
 ## Testing in apps

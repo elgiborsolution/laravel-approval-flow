@@ -248,6 +248,7 @@ class RuleEngineTest extends TestCase
             $this->assertFalse($engine->cmp('2027-01-01', $op, '2026-01-01'), "date {$op}");
             $this->assertFalse($engine->cmp(null, $op, 0), "null {$op} 0");
             $this->assertFalse($engine->cmp(['1'], $op, 0), "array {$op} 0");
+            $this->assertFalse($engine->cmp(1e20, $op, 1), "large float (cast to '1.0E+20') {$op} 1");
         }
         $this->assertTrue($engine->cmp('2', '>', '1'));
     }

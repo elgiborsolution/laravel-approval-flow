@@ -974,7 +974,7 @@ The outbox guarantees at-least-once delivery of approval events. Rows are writte
 | `ApprovalCompleted` | `approval.completed` | All steps approved (or instant approval) |
 | `ApprovalNeedsAttention` | `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set) |
 
-All extend `ApprovalEvent` with `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId`. Laravel matches listeners by class (not parent class), so listen to each class you need:
+All extend `ApprovalEvent` with `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId, ?string $tenantId` (`tenantId` = the row's tenant, null = system level). Laravel matches listeners by class (not parent class), so listen to each class you need (`Event::listen(ApprovalEvent::class, ...)` and string/wildcard listeners such as `approval.*` never fire):
 
 ```php
 Event::listen(ApprovalCompleted::class, function (ApprovalCompleted $e) {
@@ -982,7 +982,16 @@ Event::listen(ApprovalCompleted::class, function (ApprovalCompleted $e) {
 });
 ```
 
-A row with an unknown `event_type` is marked `failed` without retry.
+Synchronous listeners run inside the row's tenant. A queued listener (`ShouldQueue`) runs later in a worker, where the tenant is never taken from the auth guard, so restore it from the event:
+
+```php
+public function handle(ApprovalCompleted $e): void
+{
+    app(\ElgiborSolution\Support\Tenancy\TenantResolver::class)->runAs($e->tenantId, fn () => $this->sync($e));
+}
+```
+
+A row with an unknown `event_type` or a malformed payload is marked `failed` without retry.
 
 ### Configuration
 

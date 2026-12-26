@@ -17,6 +17,13 @@ class AuthIdentityResolverTest extends TestCase
 {
     protected AuthIdentityResolver $resolver;
 
+    /** As on an HTTP request: the request's user resolver returns the user. */
+    private function login(GenericUser $user): void
+    {
+        $this->actingAs($user);
+        $this->app['request']->setUserResolver(fn () => $user);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -25,7 +32,7 @@ class AuthIdentityResolverTest extends TestCase
 
     public function test_tenant_is_the_users_attribute(): void
     {
-        $this->actingAs(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
+        $this->login(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
 
         $this->assertSame('tenant-abc', $this->resolver->getTenantId());
     }
@@ -33,7 +40,7 @@ class AuthIdentityResolverTest extends TestCase
     public function test_user_attribute_comes_from_elgibor_tenancy(): void
     {
         config(['elgibor.tenancy.user_attribute' => 'organization_id']);
-        $this->actingAs(new GenericUser(['id' => 7, 'organization_id' => 'org-1', 'tenant_id' => 'ignored']));
+        $this->login(new GenericUser(['id' => 7, 'organization_id' => 'org-1', 'tenant_id' => 'ignored']));
 
         $this->assertSame('org-1', $this->resolver->getTenantId());
     }
@@ -42,7 +49,7 @@ class AuthIdentityResolverTest extends TestCase
     {
         $this->assertNull($this->resolver->getTenantId());
 
-        $this->actingAs(new GenericUser(['id' => 1]));
+        $this->login(new GenericUser(['id' => 1]));
         $this->assertNull($this->resolver->getTenantId());
     }
 
@@ -51,7 +58,7 @@ class AuthIdentityResolverTest extends TestCase
         $this->app['request']->headers->set('X-Tenant', 'tenant-EVIL');
         $this->assertNull($this->resolver->getTenantId());
 
-        $this->actingAs(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
+        $this->login(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
         $this->assertSame('tenant-abc', $this->resolver->getTenantId());
     }
 
@@ -64,12 +71,20 @@ class AuthIdentityResolverTest extends TestCase
 
     public function test_run_as_wins_and_is_restored(): void
     {
-        $this->actingAs(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
+        $this->login(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
 
         $inside = app(TenantResolver::class)->runAs('job-tenant', fn () => $this->resolver->getTenantId());
 
         $this->assertSame('job-tenant', $inside);
         $this->assertSame('tenant-abc', $this->resolver->getTenantId());
+    }
+
+    public function test_auth_guard_user_alone_is_not_a_tenant(): void
+    {
+        // Workers keep the guard's user across jobs; background work names its tenant with runAs().
+        $this->actingAs(new GenericUser(['id' => 1, 'tenant_id' => 'tenant-abc']));
+
+        $this->assertNull($this->resolver->getTenantId());
     }
 
     public function test_actor_is_the_authenticated_user(): void

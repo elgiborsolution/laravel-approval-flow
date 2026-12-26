@@ -12,15 +12,18 @@ use Illuminate\Support\Facades\Route;
 /** 2.0 breaks: removed keys fail loudly, route config shape, install command. */
 class UpgradeTest extends TestCase
 {
-    private function bootProviderAgain(bool $console): void
+    /** @param  string  $command  artisan command in argv (LegacyConfig only warns in maintenance commands) */
+    private function bootProviderAgain(bool $console, string $command = 'package:discover'): void
     {
         $property = new \ReflectionProperty($this->app, 'isRunningInConsole');
-        $before = $property->getValue($this->app);
+        $before = [$property->getValue($this->app), $_SERVER['argv'] ?? null];
         $property->setValue($this->app, $console);
+        $_SERVER['argv'] = ['artisan', $command];
         try {
             (new ApprovalFlowServiceProvider($this->app))->boot();
         } finally {
-            $property->setValue($this->app, $before);
+            $property->setValue($this->app, $before[0]);
+            $_SERVER['argv'] = $before[1];
         }
     }
 
@@ -37,7 +40,7 @@ class UpgradeTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_customized_removed_keys_fail_on_http_and_warn_in_console(): void
+    public function test_customized_removed_keys_fail_except_in_maintenance_commands(): void
     {
         config([
             'approval-flow.routes.api_middleware' => ['api', 'auth:sanctum'],
@@ -54,12 +57,29 @@ class UpgradeTest extends TestCase
             $this->assertStringContainsString('approval-flow.trust_tenant_header_without_user', $e->getMessage());
         }
 
+        foreach (['approval:check-sla', 'approval:process-outbox', 'queue:work', 'route:cache'] as $command) {
+            try {
+                $this->bootProviderAgain(console: true, command: $command);
+                $this->fail("expected LegacyConfigException in {$command}");
+            } catch (LegacyConfigException) {
+            }
+        }
+
         Log::spy();
-        $this->bootProviderAgain(console: true);
+        $this->bootProviderAgain(console: true, command: 'approval:install');
         Log::shouldHaveReceived('warning')->once();
     }
 
-    public function test_old_published_routes_block_without_prefix_registers_nothing_in_console(): void
+    public function test_old_published_routes_block_without_prefix_fails_route_cache(): void
+    {
+        // route:cache must not write a route table without the package routes (silent 404s in production).
+        config(['approval-flow.routes' => ['enabled' => true, 'admin_middleware' => ['api']]]);
+
+        $this->expectException(LegacyConfigException::class);
+        $this->bootProviderAgain(console: true, command: 'route:cache');
+    }
+
+    public function test_old_published_routes_block_without_prefix_registers_nothing_in_maintenance_commands(): void
     {
         // A 1.x published config replaces the whole `routes` array (no prefix keys).
         config(['approval-flow.routes' => ['enabled' => true, 'api_middleware' => ['api'], 'admin_middleware' => ['api']]]);

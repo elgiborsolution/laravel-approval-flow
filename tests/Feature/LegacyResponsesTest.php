@@ -71,8 +71,11 @@ class LegacyResponsesTest extends TestCase
         $actual = $this->scenario();
 
         if (env('RECORD_LEGACY')) {
+            // The fixture is the 1.x contract: never overwrite it in CI, and never let a recording run pass.
+            $this->assertEmpty(env('CI'), 'RECORD_LEGACY must not be set in CI');
             @mkdir(dirname(self::FIXTURE), 0777, true);
             file_put_contents(self::FIXTURE, json_encode($actual, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+            $this->markTestIncomplete('Recorded '.self::FIXTURE.'; review the diff, then rerun without RECORD_LEGACY.');
         }
 
         $expected = json_decode(file_get_contents(self::FIXTURE), true, flags: JSON_THROW_ON_ERROR);
@@ -123,9 +126,27 @@ class LegacyResponsesTest extends TestCase
         return ['status' => $status, 'message' => $message, 'data' => null, 'errors' => $old['errors'] ?? null];
     }
 
+    public function test_off_mode_server_errors_keep_laravels_default_body(): void
+    {
+        config(['app.debug' => false]);
+        $this->approveTwice()->assertStatus(500)->assertExactJson(['message' => 'Server Error']);
+    }
+
     public function test_on_mode_hides_server_errors_and_keeps_host_routes_unchanged(): void
     {
         config(['elgibor.responses.envelope' => true, 'app.debug' => false]);
+
+        // Acting twice is a RuntimeException inside the engine: 500 without internals.
+        $this->approveTwice()
+            ->assertStatus(500)->assertExactJson(['status' => 500, 'message' => 'Server error.', 'data' => null, 'errors' => null]);
+
+        // UnauthorizedActionException thrown from app code on a host route keeps its legacy body.
+        Route::middleware('api')->get('host/deny', fn () => throw new UnauthorizedActionException('no'));
+        $this->getJson('/host/deny')->assertStatus(403)->assertExactJson(['error' => 'Unauthorized', 'message' => 'no']);
+    }
+
+    private function approveTwice(): TestResponse
+    {
         GoldenUser::create(['id' => 'approver', 'tenant_id' => 't1']);
         $this->goldenWorkflow('t1');
         $this->actingAs(new GoldenUser(['id' => 'requester', 'tenant_id' => 't1']));
@@ -135,13 +156,7 @@ class LegacyResponsesTest extends TestCase
         $task = ApprovalTask::where('instance_id', $id)->value('id');
         $this->postJson("/api/approval/{$id}/approve", ['task_id' => $task])->assertOk();
 
-        // Acting twice is a RuntimeException inside the engine: 500 without internals.
-        $this->postJson("/api/approval/{$id}/approve", ['task_id' => $task])
-            ->assertStatus(500)->assertExactJson(['status' => 500, 'message' => 'Server error.', 'data' => null, 'errors' => null]);
-
-        // UnauthorizedActionException thrown from app code on a host route keeps its legacy body.
-        Route::middleware('api')->get('host/deny', fn () => throw new UnauthorizedActionException('no'));
-        $this->getJson('/host/deny')->assertStatus(403)->assertExactJson(['error' => 'Unauthorized', 'message' => 'no']);
+        return $this->postJson("/api/approval/{$id}/approve", ['task_id' => $task]);
     }
 
     /**

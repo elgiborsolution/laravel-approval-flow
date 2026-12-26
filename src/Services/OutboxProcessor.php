@@ -24,8 +24,11 @@ class OutboxProcessor
         $entries = $this->claimEntries($batchSize, $workerId, $leaseSeconds);
 
         foreach ($entries as $entry) {
+            $permanent = true; // building the event: an unknown type or a malformed payload never succeeds
             try {
-                $this->dispatch($entry);
+                $event = ApprovalEvent::fromOutbox($entry->event_type, $entry->payload ?? [], $entry->tenant_id);
+                $permanent = false;
+                $this->dispatch($entry, $event);
 
                 $entry->status = 'delivered';
                 $entry->save();
@@ -35,8 +38,7 @@ class OutboxProcessor
                 $entry->attempts++;
                 $entry->last_error = mb_substr($e->getMessage(), 0, 1000);
 
-                // An unknown event type never succeeds: fail it now instead of retrying.
-                if ($entry->attempts >= $entry->max_attempts || ! isset(ApprovalEvent::TYPES[$entry->event_type])) {
+                if ($permanent || $entry->attempts >= $entry->max_attempts) {
                     $entry->status = 'failed';
                 } else {
                     $entry->status = 'pending';
@@ -140,10 +142,8 @@ class OutboxProcessor
     /**
      * Dispatch an outbox entry as its event class, inside the entry's tenant (TenantResolver::runAs()).
      */
-    protected function dispatch(ApprovalOutbox $entry): void
+    protected function dispatch(ApprovalOutbox $entry, ApprovalEvent $event): void
     {
-        $event = ApprovalEvent::fromOutbox($entry->event_type, $entry->payload ?? []);
-
         app(TenantResolver::class)->runAs($entry->tenant_id, fn () => event($event));
     }
 }

@@ -28,7 +28,7 @@ class ApprovalAdminController extends Controller
         protected IdentityResolver $identityResolver,
     ) {}
 
-    /** Tenant of the authenticated user — never the raw X-Tenant header. */
+    /** TenantResolver::current(): the user's tenant, or an X-Tenant/route tenant the gate allows on these routes. */
     protected function tenantId(): ?string
     {
         return $this->identityResolver->getTenantId();

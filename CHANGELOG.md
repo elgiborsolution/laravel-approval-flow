@@ -14,10 +14,15 @@ See [UPGRADE.md](UPGRADE.md#from-1x-to-20) for every change with a diff.
   laravel-support's `TenantResolver::current()`. A foreign `X-Tenant` header is now 403 (was ignored). Removed config
   `tenant_attribute` (use `ELGIBOR_TENANT_USER_ATTRIBUTE`), `trust_tenant_header_without_user` (use the
   `elgibor.trusted_tenant` request attribute) and `tenant_resolver`, and the unused `Contracts\TenantConnectionResolver`.
-  Customized removed keys throw `LegacyConfigException` on HTTP and in queue jobs (artisan warns).
+  Customized removed keys throw `LegacyConfigException` (HTTP, workers, scheduled commands, `route:cache`); only
+  maintenance commands such as `package:discover`, `vendor:publish` and `approval:install` warn. Outside HTTP the
+  tenant is never the auth guard's user: background callers use `TenantResolver::runAs()`.
 - Outbox events are dispatched as classes `Events\ApprovalSubmitted`, `ApprovalStepAdvanced`, `ApprovalCompleted`,
-  `ApprovalNeedsAttention` (base `ApprovalEvent`) instead of string events; unknown types are marked failed.
-- Rule engine: `>`, `>=`, `<`, `<=` match only plain decimal operands (no float casts).
+  `ApprovalNeedsAttention` (base `ApprovalEvent`, with the row's `tenantId`) instead of string events; string and
+  wildcard (`approval.*`) listeners stop firing. Unknown types and malformed payloads are marked failed without retry.
+- `UnauthorizedActionException::render()` takes the request (`render(Request $request)`).
+- Rule engine: `>`, `>=`, `<`, `<=` match only plain decimal operands (no float casts): null values and floats
+  that stringify to exponent notation no longer match.
 
 ### Added
 - Optional response envelope (`ELGIBOR_RESPONSE_ENVELOPE=true`): `{status, message, data, errors}` (+ `meta` on the
