@@ -930,6 +930,7 @@ The outbox guarantees at-least-once delivery of approval events. Events are writ
 | `approval.submitted` | New instance created |
 | `approval.step_advanced` | Instance moved to next step |
 | `approval.completed` | All steps approved |
+| `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set) |
 
 ### Configuration
 

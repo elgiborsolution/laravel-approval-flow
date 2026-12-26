@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.1.1] - 2026-12-26
+
+### Added
+- `AGENTS.md`, `CLAUDE.md` and `llms.txt` describing install, public API, routes with abilities, config, permissions, outbox events, testing and invariants for developers and AI agents.
+
+### Fixed
+- README outbox event table now lists `approval.needs_attention`.
+
 ## [1.1.0] - 2026-12-26
 
 ### Fixed
