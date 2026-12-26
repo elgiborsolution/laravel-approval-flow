@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [1.1.0] - 2026-12-26
+
+### Fixed
+- Audit hash chain: entries are ordered by a new per-instance `seq` column instead of `created_at` (second precision), so entries written in the same second no longer verify as tampered. The chain tail is read under a row lock on the instance, and `(instance_id, seq)` is unique, so concurrent writes cannot fork the chain. The hashed timestamp and stored `created_at` are now the same value. Existing rows keep `seq` NULL and are verified first, in `created_at` order.
+- `approval:check-sla`: a failing SLA action is logged and reported instead of aborting the run; remaining actions and overdue tasks still escalate, and the command exits non-zero if any action failed. `SlaService::checkBreaches()` entries for failed actions carry an `error` key.
+
+### Upgrading
+- Run `php artisan migrate` (adds `seq` to the approval logs table).
+
 ## [1.0.1] - 2026-12-25
 
 ### Fixed
