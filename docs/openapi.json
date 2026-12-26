@@ -1017,6 +1017,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -1212,6 +1213,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -1531,6 +1533,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "Created",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -1616,6 +1619,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -1781,6 +1785,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2239,6 +2244,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "Created",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2317,6 +2323,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2399,6 +2406,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2616,6 +2624,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2740,6 +2749,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2845,6 +2855,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "Created",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -2957,6 +2968,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3048,6 +3060,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3155,6 +3168,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3335,6 +3349,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3524,6 +3539,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3636,6 +3652,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3741,6 +3758,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
@@ -3880,6 +3898,7 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "OK",
                                                     "type": "string"
                                                 },
                                                 "status": {
