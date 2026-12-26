@@ -3,6 +3,7 @@
 namespace ESolution\ApprovalFlow\Services;
 
 use ESolution\ApprovalFlow\Models\ApprovalRule;
+use Illuminate\Database\Eloquent\Collection;
 
 class RuleEngine
 {
@@ -31,9 +32,9 @@ class RuleEngine
     /**
      * Get all active rules for a module, ordered by priority.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, ApprovalRule>
+     * @return Collection<int, ApprovalRule>
      */
-    protected function getActiveRules(string $module, ?string $tenantId = null): \Illuminate\Database\Eloquent\Collection
+    protected function getActiveRules(string $module, ?string $tenantId = null): Collection
     {
         return ApprovalRule::active()
             ->where('module', $module)
@@ -157,10 +158,8 @@ class RuleEngine
             '===' => $actual === $expected,
             '!=' => $actual != $expected,
             '!==' => $actual !== $expected,
-            '>' => (float) $actual > (float) $expected,
-            '>=' => (float) $actual >= (float) $expected,
-            '<' => (float) $actual < (float) $expected,
-            '<=' => (float) $actual <= (float) $expected,
+            // Ordering needs two plain decimals (handled above); anything else never matches.
+            '>', '>=', '<', '<=' => false,
             'in' => is_array($expected) && in_array($actual, $expected),
             'not_in' => is_array($expected) && ! in_array($actual, $expected),
             'contains' => is_string($actual) && is_string($expected) && str_contains($actual, $expected),

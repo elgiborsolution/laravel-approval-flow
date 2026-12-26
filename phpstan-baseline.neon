@@ -1,0 +1,79 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Access to an undefined property ESolution\\ApprovalFlow\\Models\\ApprovalRule\:\:\$tenant_key\.$#'
+			identifier: property.notFound
+			count: 1
+			path: src/Http/Controllers/ApprovalAdminController.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(ESolution\\ApprovalFlow\\Models\\ApprovalInstance\) and ''generatedColumns'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Models/ApprovalInstance.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(ESolution\\ApprovalFlow\\Models\\ApprovalRule\) and ''generatedColumns'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Models/ApprovalRule.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(ESolution\\ApprovalFlow\\Models\\ApprovalSetting\) and ''generatedColumns'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Models/ApprovalSetting.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(ESolution\\ApprovalFlow\\Models\\ApprovalTask\) and ''generatedColumns'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Models/ApprovalTask.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(ESolution\\ApprovalFlow\\Models\\ApprovalWorkflow\) and ''generatedColumns'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Models/ApprovalWorkflow.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>entry_hash" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/AuditService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>seq" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/AuditService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>retain_instances_days" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/RetentionService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>retain_logs_days" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/RetentionService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>slaRules" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/SlaService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>rejection_target" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Services/WorkflowEngine.php
+
+		-
+			message: '#^Trait ESolution\\ApprovalFlow\\Traits\\HasApprovalFlow is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: src/Traits/HasApprovalFlow.php

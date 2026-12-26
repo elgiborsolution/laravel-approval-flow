@@ -2,16 +2,22 @@
 
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
+use ESolution\ApprovalFlow\Contracts\ApproverResolver;
+use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
+use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
 use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Golden responses of every endpoint, recorded from 1.2.2 (before the envelope existed).
@@ -77,6 +83,68 @@ class LegacyResponsesTest extends TestCase
     }
 
     /**
+     * Same scenario with ELGIBOR_RESPONSE_ENVELOPE on: every response is the legacy one converted by the
+     * design's mechanical rule (old success body -> data, paginator -> data + meta, error -> message).
+     */
+    public function test_on_mode_converts_every_legacy_response_by_the_mechanical_rule(): void
+    {
+        config(['elgibor.responses.envelope' => true]);
+        $legacy = json_decode(file_get_contents(self::FIXTURE), true, flags: JSON_THROW_ON_ERROR);
+
+        foreach ($this->scenario() as $case => $response) {
+            $this->assertSame($legacy[$case]['status'], $response['status'], "status unchanged: {$case}");
+            $this->assertSame(self::envelopeOf($case, $legacy[$case]), json_decode($response['body'], true), "envelope: {$case}");
+        }
+    }
+
+    /** @param  array{status: int, body: string}  $legacy */
+    private static function envelopeOf(string $case, array $legacy): array
+    {
+        $status = $legacy['status'];
+        $old = json_decode($legacy['body'], true);
+        $reason = Response::$statusTexts[$status];
+
+        if ($status < 300) {
+            return match (true) {
+                isset($old['current_page'], $old['total']) => ['status' => 200, 'message' => 'OK', 'data' => $old['data'], 'errors' => null,
+                    'meta' => ['current_page' => $old['current_page'], 'per_page' => $old['per_page'], 'total' => $old['total'], 'last_page' => $old['last_page']]],
+                array_keys($old) === ['data'] => ['status' => $status, 'message' => $reason, 'data' => $old['data'], 'errors' => null],
+                // A bare confirmation message stays the message (settings update).
+                array_keys($old) === ['message'] => ['status' => $status, 'message' => $old['message'], 'data' => null, 'errors' => null],
+            };
+        }
+
+        $message = match (true) {
+            $status === 401 => 'Unauthenticated.', // AuthenticationException, rendered by laravel-support
+            $status === 404 && ! isset($old['error']) && str_starts_with($old['message'], 'No query results') => 'Not found.', // never names the model
+            default => $old['message'] ?? $old['error'] ?? $reason,
+        };
+
+        return ['status' => $status, 'message' => $message, 'data' => null, 'errors' => $old['errors'] ?? null];
+    }
+
+    public function test_on_mode_hides_server_errors_and_keeps_host_routes_unchanged(): void
+    {
+        config(['elgibor.responses.envelope' => true, 'app.debug' => false]);
+        GoldenUser::create(['id' => 'approver', 'tenant_id' => 't1']);
+        $this->goldenWorkflow('t1');
+        $this->actingAs(new GoldenUser(['id' => 'requester', 'tenant_id' => 't1']));
+        $id = $this->postJson('/api/approval/submit', ['module' => 'invoices', 'approvable_type' => 'invoice',
+            'approvable_id' => GoldenInvoice::create(['id' => 'inv-1', 'tenant_id' => 't1'])->id])->json('data.id');
+        $this->actingAs(GoldenUser::find('approver'));
+        $task = ApprovalTask::where('instance_id', $id)->value('id');
+        $this->postJson("/api/approval/{$id}/approve", ['task_id' => $task])->assertOk();
+
+        // Acting twice is a RuntimeException inside the engine: 500 without internals.
+        $this->postJson("/api/approval/{$id}/approve", ['task_id' => $task])
+            ->assertStatus(500)->assertExactJson(['status' => 500, 'message' => 'Server error.', 'data' => null, 'errors' => null]);
+
+        // UnauthorizedActionException thrown from app code on a host route keeps its legacy body.
+        Route::middleware('api')->get('host/deny', fn () => throw new UnauthorizedActionException('no'));
+        $this->getJson('/host/deny')->assertStatus(403)->assertExactJson(['error' => 'Unauthorized', 'message' => 'no']);
+    }
+
+    /**
      * Calls every endpoint (success and error shapes) in a fixed order with fixed ids and clock.
      *
      * @return array<string, array{status: int, body: string}>
@@ -121,7 +189,7 @@ class LegacyResponsesTest extends TestCase
         // Approver
         $this->actingAs(GoldenUser::find('approver'));
         $rec('pending_200', $this->getJson('/api/approval/pending'));
-        $task = fn (string $instance) => \ESolution\ApprovalFlow\Models\ApprovalTask::where('instance_id', $instance)->where('state', 'pending')->value('id');
+        $task = fn (string $instance) => ApprovalTask::where('instance_id', $instance)->where('state', 'pending')->value('id');
         $rec('approve_422_task_mismatch', $this->postJson("/api/approval/{$second}/approve", ['task_id' => $task($first)]));
         $rec('approve_422_validation', $this->postJson("/api/approval/{$first}/approve", []));
         $rec('approve_200', $this->postJson("/api/approval/{$first}/approve", ['task_id' => $task($first), 'comment' => 'ok']));
@@ -191,7 +259,7 @@ class GoldenUser extends User
     public $timestamps = false;
 }
 
-class GoldenInvoice extends \Illuminate\Database\Eloquent\Model
+class GoldenInvoice extends Model
 {
     protected $table = 'test_invoices';
 
@@ -202,7 +270,7 @@ class GoldenInvoice extends \Illuminate\Database\Eloquent\Model
     protected $keyType = 'string';
 }
 
-class GoldenApproverResolver implements \ESolution\ApprovalFlow\Contracts\ApproverResolver
+class GoldenApproverResolver implements ApproverResolver
 {
     public function resolve(array $params, ?string $tenantId = null): array
     {

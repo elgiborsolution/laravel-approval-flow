@@ -2,7 +2,10 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ElgiborSolution\Support\Tenancy\TenantResolver;
+use ESolution\ApprovalFlow\Events\ApprovalEvent;
 use ESolution\ApprovalFlow\Models\ApprovalOutbox;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -32,7 +35,8 @@ class OutboxProcessor
                 $entry->attempts++;
                 $entry->last_error = mb_substr($e->getMessage(), 0, 1000);
 
-                if ($entry->attempts >= $entry->max_attempts) {
+                // An unknown event type never succeeds: fail it now instead of retrying.
+                if ($entry->attempts >= $entry->max_attempts || ! isset(ApprovalEvent::TYPES[$entry->event_type])) {
                     $entry->status = 'failed';
                 } else {
                     $entry->status = 'pending';
@@ -70,9 +74,9 @@ class OutboxProcessor
     /**
      * Claim entries using database-level SKIP LOCKED for parallel worker safety.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, ApprovalOutbox>
+     * @return Collection<int, ApprovalOutbox>
      */
-    protected function claimEntries(int $batchSize, string $workerId, int $leaseSeconds): \Illuminate\Database\Eloquent\Collection
+    protected function claimEntries(int $batchSize, string $workerId, int $leaseSeconds): Collection
     {
         $driver = DB::connection()->getDriverName();
 
@@ -134,10 +138,12 @@ class OutboxProcessor
     }
 
     /**
-     * Dispatch an outbox entry (fire event).
+     * Dispatch an outbox entry as its event class, inside the entry's tenant (TenantResolver::runAs()).
      */
     protected function dispatch(ApprovalOutbox $entry): void
     {
-        event($entry->event_type, $entry->payload);
+        $event = ApprovalEvent::fromOutbox($entry->event_type, $entry->payload ?? []);
+
+        app(TenantResolver::class)->runAs($entry->tenant_id, fn () => event($event));
     }
 }

@@ -1,7 +1,7 @@
 # Laravel Approval Flow
 
 [![PHP](https://img.shields.io/badge/PHP-8.3%2B-blue)](https://php.net)
-[![Laravel](https://img.shields.io/badge/Laravel-11%20%7C%2012-red)](https://laravel.com)
+[![Laravel](https://img.shields.io/badge/Laravel-12%20%7C%2013-red)](https://laravel.com)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
 **Enterprise-grade, database-driven approval workflow engine for Laravel.**
@@ -34,7 +34,8 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 - [API Reference](#api-reference)
   - [Public API Routes](#public-api-routes)
   - [Admin API Routes](#admin-api-routes)
-  - [Permissions](#permissions)
+  - [Responses (`ELGIBOR_RESPONSE_ENVELOPE`)](#responses-elgibor_response_envelope)
+- [Permissions](#permissions)
 - [Using the WorkflowEngine Programmatically](#using-the-workflowengine-programmatically)
 - [Rule Engine](#rule-engine)
   - [Condition Types](#condition-types)
@@ -45,7 +46,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 - [Delegation](#delegation)
 - [Instant Approval](#instant-approval)
 - [SLA Enforcement](#sla-enforcement)
-- [Outbox Pattern (Notifications)](#outbox-pattern-notifications)
+- [Events](#events)
 - [Audit Trail & Hash Chain](#audit-trail--hash-chain)
 - [Data Retention](#data-retention)
 - [Metrics & Reporting](#metrics--reporting)
@@ -54,11 +55,11 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 - [Extending the Package](#extending-the-package)
   - [Custom State Driver](#custom-state-driver)
   - [Custom Identity Resolver](#custom-identity-resolver)
-  - [Custom Tenant Resolver](#custom-tenant-resolver)
+  - [Custom Tenant Rules](#custom-tenant-rules)
   - [Custom Audit Anchor](#custom-audit-anchor)
   - [Custom SLA Actions](#custom-sla-actions)
-- [Upgrading](#upgrading)
 - [Testing](#testing)
+- [Upgrading](#upgrading)
 - [License](#license)
 
 ---
@@ -69,7 +70,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 |---|---|
 | **Workflow Engine** | Multi-step sequential approvals with configurable `any` or `all` approval types |
 | **Rule Engine** | Conditional triggers based on action, field value, or detail-level data |
-| **Multi-Tenant** | Shared-database tenancy via `X-Tenant` header with anti-spoofing protection |
+| **Multi-Tenant** | Shared-database tenancy through `elgibor-solution/laravel-support`'s `TenantResolver` (user attribute, Gate, `X-Tenant` only when authorized) |
 | **Instant Approval** | Challenge-response authentication for real-time approvals (password re-auth) |
 | **Delegation** | Per-task ad-hoc delegation + standing absence-based delegation records |
 | **SLA Enforcement** | Configurable SLA rules per step with pluggable escalation actions |
@@ -87,6 +88,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 
 - **PHP** ≥ 8.3
 - **Laravel** 12.x or 13.x
+- **elgibor-solution/laravel-support** ^1.0 (installed with the package: routes, response envelope, tenancy)
 - **Database** MySQL 8+ (for generated columns) or PostgreSQL 14+
 
 ---
@@ -114,13 +116,14 @@ Then require it:
 composer require e-solution/laravel-approval-flow
 ```
 
-### 2. Publish Configuration
+### 2. Install
 
 ```bash
-php artisan vendor:publish --tag=approval-flow-config
+php artisan approval:install            # publishes config/approval-flow.php (kept on re-runs; --force overwrites)
 ```
 
-This publishes `config/approval-flow.php` where you can customize all settings.
+It prints the permissions to create and the next steps (migrate, scheduler, `approvable_types`). It never
+migrates or edits `.env`. `php artisan vendor:publish --tag=approval-flow-config` does the same publish.
 
 ### 3. Publish & Run Migrations
 
@@ -133,11 +136,13 @@ php artisan migrate
 
 ### 4. Identity, tenant and auth
 
-The default `identity_resolver` is `SharedDbTenantResolver`: the actor is `auth()->user()` (any guard, incl. laravel-auth / Passport) and the tenant is read from the user attribute named by `tenant_attribute` (default `tenant_id`; e.g. `organization_id`). Without an authenticated user every route returns 401 (fail closed); setting `identity_resolver` to `null` rejects every request. Replace it only if your actor/tenant comes from elsewhere ([custom resolver](#2-implement-the-identityresolver)).
+The default `identity_resolver` is `AuthIdentityResolver`: the actor is `auth()->user()` (any guard, incl. laravel-auth / Passport) and the tenant comes from laravel-support's `TenantResolver` (see [Multi-Tenancy](#multi-tenancy)): by default the user attribute `tenant_id` (`ELGIBOR_TENANT_USER_ATTRIBUTE`, e.g. `organization_id`). Without an authenticated user every route returns 401 (fail closed); setting `identity_resolver` to `null` rejects every request. Replace it only if your actor/tenant comes from elsewhere ([custom resolver](#2-implement-the-identityresolver)).
 
 ```php
-'identity_resolver' => \ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver::class,
-'tenant_attribute'  => 'tenant_id', // attribute on your User model
+// config/approval-flow.php
+'identity_resolver' => \ESolution\ApprovalFlow\Drivers\AuthIdentityResolver::class,
+// .env
+ELGIBOR_TENANT_USER_ATTRIBUTE=tenant_id
 ```
 
 Users without a tenant value get 403 on tenant-required routes (`api_require_tenant` / `admin_require_tenant`, both on by default; turn them off for single-tenant apps). The `api` guard must exist (`auth:api` is in the default middleware); change the middleware if you use another guard.
@@ -146,7 +151,7 @@ Users without a tenant value get 403 on tenant-required routes (`api_require_ten
 
 - **Status column:** `EloquentStateDriver` writes `pending_approval` / `approved` / `rejected` / `cancelled` to the column named by `default_status_field` (default `status_txt`) on the approvable model. Add that column, change the setting, or bind your own `state_driver`. `rejected` is written only when the workflow's `rejection_target` is `draft` (default) or `previous_step` / `specific_step` has no step to return to; otherwise a rejection sends the request back to that step and the column stays `pending_approval`.
 - **Register approvables** in `approvable_types` with their tenant column (see [Check & Submit](#5-check--submit-approvals)).
-- **Approvers:** the built-in `role` resolver reads `auth.providers.users.model` with either a `roles()` (many-to-many) or `role()` (laravel-auth, `users.roles_id`) relation, limited to the tenant when the users table has the `tenant_attribute` column.
+- **Approvers:** the built-in `role` resolver reads `auth.providers.users.model` with either a `roles()` (many-to-many) or `role()` (laravel-auth, `users.roles_id`) relation, limited to the tenant when the users table has the tenant column (`elgibor.tenancy.user_attribute`).
 - **Rules** created via the admin API start as `draft`; activate them with `POST /api/approval-admin/rules/{id}/activate`.
 
 ---
@@ -192,26 +197,29 @@ other than `none` / `regular` / `instant` resolves to `none`. `GET /api/approval
 
 ### Multi-Tenancy
 
+The tenant of every request and job comes from `ElgiborSolution\Support\Tenancy\TenantResolver::current()`
+(elgibor-solution/laravel-support, one `config/elgibor.php` `tenancy` block for all Elgibor packages):
+
+1. inside `TenantResolver::runAs($tenant, ...)`: that tenant (the outbox and SLA commands run each row in its tenant);
+2. a tenant named by the `X-Tenant` header (package routes only): used only when the user may access it, i.e.
+   Gate `elgibor.tenant-access` allows it when you define one, otherwise it must equal the user's attribute;
+   **anything else is 403**. Without a user it must equal the request attribute `elgibor.trusted_tenant`, which only
+   your own service-auth middleware may set;
+3. the trusted request attribute, if set;
+4. the initialized stancl/tenancy tenant (403 if the user's own tenant differs);
+5. the user's attribute (`ELGIBOR_TENANT_USER_ATTRIBUTE`, default `tenant_id`), else `null` (system level).
+
 ```php
-'tenant_resolver' => SharedDbTenantResolver::class,
+// Let support staff open other tenants (receives the tenant key string)
+Gate::define('elgibor.tenant-access', fn ($user, string $tenantId) => $user->isSupport() || $user->tenant_id === $tenantId);
 
 'routes' => [
-    // Require a tenant (resolved from the authenticated user) on admin routes
-    'admin_require_tenant' => true,
-
-    // Require a resolved tenant on public API routes
-    'api_require_tenant' => true,
+    'admin_require_tenant' => true,  // admin API needs a tenant
+    'api_require_tenant' => true,    // approval API needs a tenant
 ],
 ```
 
-The `SharedDbTenantResolver` resolves tenant context in this priority:
-
-1. **Authenticated user's `tenant_id`** — primary source of truth
-2. **stancl/tenancy** active tenant — if the framework is used
-3. **`X-Tenant` header** — ONLY when no user is authenticated (service-to-service)
-4. `null` — system-level context
-
-> **Security:** The `X-Tenant` header is **never blindly trusted**. If a user is authenticated, their `tenant_id` takes precedence. Mismatched headers are logged and ignored. The admin controller and `RequireTenant` middleware read the tenant only from the `IdentityResolver`, never from the raw header.
+> **Security:** `X-Tenant` is never trusted on its own and never read on your own (host) routes. The controllers and `RequireTenant` middleware read the tenant only from the `IdentityResolver`.
 
 ### Security & Authorization
 
@@ -247,8 +255,7 @@ The `SharedDbTenantResolver` resolves tenant context in this priority:
 
 ```php
 'state_driver'      => EloquentStateDriver::class,      // Updates approvable model status
-'identity_resolver' => null,                              // Set your custom resolver!
-'tenant_resolver'   => SharedDbTenantResolver::class,    // Multi-tenant resolver
+'identity_resolver' => AuthIdentityResolver::class,      // Actor = auth user, tenant = TenantResolver
 'audit_anchor'      => NullAuditAnchor::class,           // External tamper-proof store
 'auth_verifier'     => PasswordReauthVerifier::class,    // Instant approval challenge
 ```
@@ -312,10 +319,10 @@ Register it in your config:
 'identity_resolver' => \App\Services\AppIdentityResolver::class,
 ```
 
-Or use the built-in `SharedDbTenantResolver` which works out of the box if your `User` model has a `tenant_id` attribute:
+Or use the built-in (default) `AuthIdentityResolver`, which works out of the box if your `User` model has a `tenant_id` attribute (see [Multi-Tenancy](#multi-tenancy)):
 
 ```php
-'identity_resolver' => \ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver::class,
+'identity_resolver' => \ESolution\ApprovalFlow\Drivers\AuthIdentityResolver::class,
 ```
 
 ### 3. Create a Workflow via Admin API
@@ -537,7 +544,7 @@ Machine-readable spec: [`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1, ge
 
 ### Public API Routes
 
-All routes are prefixed with `/api/approval` and use configured middleware.
+All routes are prefixed with `/api/approval` (`routes.prefix`) and use `routes.middleware`.
 
 | Method | Endpoint | Description | Request Body |
 |---|---|---|---|
@@ -557,13 +564,13 @@ All routes are prefixed with `/api/approval` and use configured middleware.
 
 | Header | Required | Description |
 |---|---|---|
-| `X-Tenant` | No | Ignored for authenticated users with a `tenant_id` (tenant comes from the user) |
+| `X-Tenant` | No | Must name a tenant the user may access (Gate `elgibor.tenant-access`, else the user's own tenant); otherwise 403 |
 | `X-Idempotency-Key` | No | Prevents duplicate approve/reject operations |
 | `Authorization` | Yes | Token for the `api` guard (default middleware `['api', 'auth:api']`) |
 
 ### Admin API Routes
 
-All routes are prefixed with `/api/approval-admin`, require an authenticated user, a tenant resolved from that user, and the listed permission.
+All routes are prefixed with `/api/approval-admin` (`routes.admin_prefix`), use `routes.admin_middleware`, require an authenticated user, a tenant resolved from that user, and the listed permission.
 
 | Method | Endpoint | Description | Permission |
 |---|---|---|---|
@@ -580,7 +587,25 @@ All routes are prefixed with `/api/approval-admin`, require an authenticated use
 | `GET` | `/audit/verify` | Verify hash chain for an instance (`instance_id`) | `Approval.AuditLogs.View` |
 | `GET` | `/audit/checkpoints` | List audit checkpoints (paginated) | `Approval.AuditLogs.View` |
 
-### Permissions
+### Responses (`ELGIBOR_RESPONSE_ENVELOPE`)
+
+Off by default: every endpoint answers exactly as in 1.x (`{"data": ...}`, raw paginators, `{"error": ...}` /
+`{"error", "message"}` errors, Laravel's validation/404 bodies). With `ELGIBOR_RESPONSE_ENVELOPE=true` (one switch
+for all Elgibor packages in the app) every route answers with laravel-support's envelope; the old body becomes `data`:
+
+```json
+{"status": 201, "message": "Created", "data": {"id": "…", "state": "pending"}, "errors": null}
+{"status": 200, "message": "OK", "data": [{"id": "…"}], "errors": null, "meta": {"current_page": 1, "per_page": 20, "total": 42, "last_page": 3}}
+{"status": 422, "message": "Only draft workflows can be published", "data": null, "errors": null}
+{"status": 401, "message": "Unauthenticated.", "data": null, "errors": null}
+{"status": 404, "message": "Not found.", "data": null, "errors": null}
+```
+
+Paginated lists (workflows, rules, checkpoints) put the items in `data` and the page info in `meta`; `PUT /settings`
+answers `{"status": 200, "message": "Setting updated", "data": null, "errors": null}`; 5xx show `Server error.` unless
+`app.debug`. `docs/openapi.json` documents both shapes (`anyOf`).
+
+## Permissions
 
 Names follow `Module.Resource.Action` and live in `config('approval-flow.permissions')`, so you can rename them. They are checked with Laravel's Gate (`can:` route middleware). With `elgibor-solution/laravel-authentication` v2 they resolve through role permissions automatically; otherwise define Gates for them.
 
@@ -746,6 +771,9 @@ Matches when any row in the detail data meets a condition. Optionally includes a
 | `not_in` | Value is not in array |
 | `contains` | String contains substring |
 
+`>`, `>=`, `<`, `<=` compare plain decimal numbers exactly (bcmath; `"100000000.000000001" > "100000000"`). Any other
+operand (exponent notation, dates, words, null, arrays) never matches.
+
 ---
 
 ## Approver Resolvers
@@ -765,7 +793,7 @@ Resolves approvers by role IDs from your user model:
 }
 ```
 
-This queries `auth.providers.users.model` via `whereHas('roles', ...)` or, if there is no `roles()` relation, `whereHas('role', ...)` (laravel-auth's single role on `users.roles_id`). When the users table has the `tenant_attribute` column, only users of the request's tenant are returned.
+This queries `auth.providers.users.model` via `whereHas('roles', ...)` or, if there is no `roles()` relation, `whereHas('role', ...)` (laravel-auth's single role on `users.roles_id`). When the users table has the tenant column (`elgibor.tenancy.user_attribute`, default `tenant_id`), only users of the request's tenant are returned.
 
 ### Custom Approver Resolver
 
@@ -935,18 +963,26 @@ php artisan approval:check-sla
 
 ---
 
-## Outbox Pattern (Notifications)
+## Events
 
-The outbox guarantees at-least-once delivery of approval events. Events are written to the `approval_outbox` table during transactions and processed asynchronously.
+The outbox guarantees at-least-once delivery of approval events. Rows are written to the `approval_outbox` table in the same transaction as the change; `approval:process-outbox` dispatches each row as an event class (inside the row's tenant, `TenantResolver::runAs()`). Listeners must be idempotent on `$event->instanceId` + event class.
 
-### Event Types
+| Event class (`ESolution\ApprovalFlow\Events\`) | Outbox `event_type` | Trigger |
+|---|---|---|
+| `ApprovalSubmitted` | `approval.submitted` | New instance created |
+| `ApprovalStepAdvanced` | `approval.step_advanced` | Instance moved to next step |
+| `ApprovalCompleted` | `approval.completed` | All steps approved (or instant approval) |
+| `ApprovalNeedsAttention` | `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set) |
 
-| Event | Trigger |
-|---|---|
-| `approval.submitted` | New instance created |
-| `approval.step_advanced` | Instance moved to next step |
-| `approval.completed` | All steps approved |
-| `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set) |
+All extend `ApprovalEvent` with `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId`. Laravel matches listeners by class (not parent class), so listen to each class you need:
+
+```php
+Event::listen(ApprovalCompleted::class, function (ApprovalCompleted $e) {
+    // $e->approvableType, $e->approvableId, $e->state ...
+});
+```
+
+A row with an unknown `event_type` is marked `failed` without retry.
 
 ### Configuration
 
@@ -1083,6 +1119,7 @@ php artisan approval:metrics-snapshot --tenant=optional --module=optional
 | `approval:purge-retained` | Purge data older than retention threshold |
 | `approval:metrics-snapshot` | Take a metrics snapshot |
 | `approval:anchor-audit` | Create and anchor audit checkpoints |
+| `approval:install` | Publish the config and print the setup steps (`--force` overwrites) |
 
 ### Options
 
@@ -1161,21 +1198,11 @@ class CustomStateDriver implements ApprovableStateDriver
 
 See [Implement the IdentityResolver](#2-implement-the-identityresolver).
 
-### Custom Tenant Resolver
+### Custom Tenant Rules
 
-For database-per-tenant architectures:
-
-```php
-use ESolution\ApprovalFlow\Contracts\TenantConnectionResolver;
-
-class PerDbTenantResolver implements TenantConnectionResolver
-{
-    public function resolveConnection(?string $tenantId): string
-    {
-        return $tenantId ? "tenant_{$tenantId}" : 'mysql';
-    }
-}
-```
+Tenancy is laravel-support's `TenantResolver` (no package-specific contract): define the Gate
+`elgibor.tenant-access`, change `config/elgibor.php` `tenancy`, or bind your own `TenantResolver` class
+(`elgibor.tenancy.resolver`). Database-per-tenant switching stays with stancl/tenancy.
 
 ### Custom Audit Anchor
 
@@ -1196,10 +1223,12 @@ For production, configure your middleware stacks:
 'routes' => [
     'enabled' => true,
 
-    // Defaults; swap the guard if needed, e.g. 'auth:sanctum'
-    'api_middleware' => ['api', 'auth:api'],
+    // Approval API; swap the guard if needed, e.g. 'auth:sanctum'
+    'prefix' => 'api/approval',
+    'middleware' => ['api', 'auth:api'],
 
-    // Admin routes also get a per-route `can:` permission check
+    // Admin API; routes also get a per-route `can:` permission check
+    'admin_prefix' => 'api/approval-admin',
     'admin_middleware' => ['api', 'auth:api'],
 
     // Tenant enforcement
@@ -1221,40 +1250,35 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 
 ---
 
-## Upgrading
-
-### To 1.0 (security hardening)
-
-- **Laravel 12/13 only.** Laravel 11 is dropped (security advisories).
-- **Identity resolver:** the default is now `SharedDbTenantResolver` (reads `auth()->user()` and the `tenant_attribute`, default `tenant_id`). If you published the old config with `'identity_resolver' => null`, set it, or every HTTP request is rejected with 401. `X-Tenant` without an authenticated user is ignored unless `trust_tenant_header_without_user` is true.
-- **Role resolver** now limits approvers to the request's tenant when the users table has the `tenant_attribute` column.
-- **Register approvables:** list every submittable model in `approvable_types` (or your morph map); set `tenant_column` when it is not `tenant_id`, or `'tenant_scoped' => false` to opt out. Submit rejects unregistered types (422) and other tenants' records (404), and `EloquentStateDriver` no longer writes status to unregistered models (programmatic callers such as laravel-inventory must register their morph class too). Grant `Approval.Requests.Create` to submitters.
-- **`AuthVerifier::verify()` signature** is now `verify($challengeId, $response, $actorType, $actorId, $payloadHash)`; custom verifiers must check the challenge belongs to that actor and payload.
-- **Delegation** only to existing users of the request's tenant who have no task in the step yet.
-- **Routes require auth by default:** `api_middleware` and `admin_middleware` default to `['api', 'auth:api']`. Set your guard in the published config if you use another one.
-- **Admin permissions:** every admin route now requires a permission (see [Permissions](#permissions)). Create them and grant them to admin roles before deploying.
-- **Tenant from the user:** the admin API and `RequireTenant` no longer read `X-Tenant`; the tenant comes from your `IdentityResolver`. Users without a resolvable tenant get 403 on tenant-required routes.
-- **`POST /api/approval/submit` ignores `workflow_id` / `rule_id`.** Send `action` to route by rules; routing data comes from the approvable model (register it in `approvable_types`, optionally implement `ProvidesApprovalData`). Client `data` is not used. `WorkflowEngine::submit()` still accepts them but rejects workflows/rules from another tenant, inactive workflows, and rule/workflow/module mismatches (HTTP 422).
-- **No self-approval by default** (`allow_self_approval => false`): the requester gets no task, cannot act on or be delegated a task of their own request. If the requester is a step's only approver, `fallback_approver` gets the task, else the request waits (pending, no task) with an `approval.needs_attention` event.
-- **Instant approval** is limited to `Approval.Requests.InstantApprove` holders or approvers of every remaining step, and now sets the host model status to `approved`.
-- **State machine:** when an `any` step completes, or any task is rejected, the remaining pending tasks of the request are set to `expired`. Tasks of a step the request has left can no longer be approved/rejected.
-
----
-
 ## Testing
 
 Run the package tests:
 
 ```bash
 composer install
-composer test
+composer test      # PHPUnit: both envelope modes; tests/Fixtures/legacy pins the 1.x bodies byte for byte
+composer analyse   # PHPStan level 5 (baseline)
+composer openapi:check
 ```
+
+In your app, test the API in the envelope mode you run (`config(['elgibor.responses.envelope' => true])`) and
+listen to the event classes with `Event::fake([ApprovalCompleted::class])`.
 
 Format code:
 
 ```bash
 ./vendor/bin/pint
 ```
+
+---
+
+## Upgrading
+
+2.0 moves routes, responses and tenancy onto `elgibor-solution/laravel-support`: `routes.api_middleware` →
+`routes.middleware` (+ `prefix` / `admin_prefix`), `SharedDbTenantResolver` → `AuthIdentityResolver`,
+`tenant_attribute` / `trust_tenant_header_without_user` / `tenant_resolver` removed (customized values fail loudly),
+a foreign `X-Tenant` is now 403, outbox events are classes, the optional response envelope. Step-by-step diffs for
+every major: [UPGRADE.md](UPGRADE.md).
 
 ---
 

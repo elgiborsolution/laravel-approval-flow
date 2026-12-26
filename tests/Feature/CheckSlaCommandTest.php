@@ -2,6 +2,7 @@
 
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
+use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Contracts\SlaAction;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalSlaRule;
@@ -14,10 +15,13 @@ class CheckSlaCommandTest extends TestCase
 {
     public static array $escalated = [];
 
+    public static array $tenants = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         self::$escalated = [];
+        self::$tenants = [];
         config()->set('approval-flow.sla_actions', [
             'boom' => FailingSlaAction::class,
             'record' => RecordingSlaAction::class,
@@ -25,7 +29,7 @@ class CheckSlaCommandTest extends TestCase
     }
 
     /** An overdue pending task on its own step with the given SLA action keys. */
-    protected function overdueTask(array $actionKeys): ApprovalTask
+    protected function overdueTask(array $actionKeys, ?string $tenant = null): ApprovalTask
     {
         $workflowId = $this->createWorkflowId();
         $step = ApprovalWorkflowStep::forceCreate([
@@ -46,7 +50,7 @@ class CheckSlaCommandTest extends TestCase
         return ApprovalTask::forceCreate([
             'id' => Str::uuid()->toString(), 'instance_id' => $instance->id, 'step_id' => $step->id,
             'assignee_type' => 'role', 'assignee_id' => 'manager', 'state' => 'pending',
-            'due_at' => now()->subHours(3),
+            'due_at' => now()->subHours(3), 'tenant_id' => $tenant,
         ]);
     }
 
@@ -71,6 +75,17 @@ class CheckSlaCommandTest extends TestCase
 
         $this->assertSame([$task->id], self::$escalated);
     }
+
+    public function test_actions_run_inside_the_tasks_tenant(): void
+    {
+        $this->overdueTask(['record'], 't1');
+        $this->overdueTask(['record'], 't2');
+
+        $this->artisan('approval:check-sla')->assertExitCode(0);
+
+        $this->assertEqualsCanonicalizing(['t1', 't2'], self::$tenants);
+        $this->assertNull(app(IdentityResolver::class)->getTenantId(), 'restored after the run');
+    }
 }
 
 class FailingSlaAction implements SlaAction
@@ -86,5 +101,6 @@ class RecordingSlaAction implements SlaAction
     public function execute(string $instanceId, string $taskId, array $params): void
     {
         CheckSlaCommandTest::$escalated[] = $taskId;
+        CheckSlaCommandTest::$tenants[] = app(IdentityResolver::class)->getTenantId();
     }
 }

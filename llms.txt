@@ -1,15 +1,18 @@
 # e-solution/laravel-approval-flow
 
-> Database-driven, multi-tenant approval workflow engine for Laravel 12/13: rules decide whether a module action needs approval, workflows of steps assign tasks to approvers (resolver registry), with delegation, instant approval with re-authentication, SLA actions, an append-only hash-chained audit log and outbox-delivered string events. Ships authenticated REST routes under /api/approval and /api/approval-admin guarded by Approval.* abilities.
+> Database-driven, multi-tenant approval workflow engine for Laravel 12/13: rules decide whether a module action needs approval, workflows of steps assign tasks to approvers (resolver registry), with delegation, instant approval with re-authentication, SLA actions, an append-only hash-chained audit log and outbox-delivered event classes. Built on elgibor-solution/laravel-support (route groups, optional response envelope, TenantResolver). Ships authenticated REST routes under /api/approval and /api/approval-admin (configurable prefixes) guarded by Approval.* abilities.
 
-- Tenant comes from the authenticated user (IdentityResolver), never from a raw X-Tenant header.
+- Tenant comes from laravel-support's TenantResolver (user attribute; X-Tenant only when the Gate/user check allows it, else 403); jobs run inside the row's tenant.
+- Responses: legacy 1.x bodies by default; `ELGIBOR_RESPONSE_ENVELOPE=true` switches to `{status, message, data, errors}`.
 - Migrations are auto-loaded; publish tags: approval-flow-config, approval-flow-migrations.
-- Events are string events (approval.submitted, approval.step_advanced, approval.completed, approval.needs_attention) dispatched by `php artisan approval:process-outbox`.
+- Events are classes in ESolution\ApprovalFlow\Events (ApprovalSubmitted, ApprovalStepAdvanced, ApprovalCompleted, ApprovalNeedsAttention) dispatched by `php artisan approval:process-outbox`.
+- `php artisan approval:install` publishes the config and prints next steps.
 
 ## Docs
 
 - [README](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/README.md): full guide, routes, permissions, rule engine, SLA, audit, upgrading
 - [AGENTS.md](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/AGENTS.md): concise reference and invariants for agents
+- [UPGRADE.md](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/UPGRADE.md): breaking changes per major with diffs
 - [Config](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/config/approval-flow.php): all configuration keys with comments
 - [Routes](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/routes/api.php): route definitions and middleware
 - [OpenAPI](https://github.com/elgiborsolution/laravel-approval-flow/blob/main/docs/openapi.json): OpenAPI 3.1 spec of every route with request/response schemas and required permission (`x-permission`)

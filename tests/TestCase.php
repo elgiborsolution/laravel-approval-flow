@@ -2,12 +2,13 @@
 
 namespace ESolution\ApprovalFlow\Tests;
 
+use ElgiborSolution\Support\SupportServiceProvider;
 use ESolution\ApprovalFlow\ApprovalFlowServiceProvider;
+use ESolution\ApprovalFlow\Drivers\AuthIdentityResolver;
 use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
 use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
 use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
 use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
-use ESolution\ApprovalFlow\Drivers\SharedDbTenantResolver;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -20,6 +21,7 @@ abstract class TestCase extends OrchestraTestCase
     protected function getPackageProviders($app): array
     {
         return [
+            SupportServiceProvider::class,
             ApprovalFlowServiceProvider::class,
         ];
     }
@@ -55,7 +57,7 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('approval-flow.outbox.retry_delay_seconds', 60);
         $app['config']->set('approval-flow.routes.enabled', true);
         // Legacy controller tests run without a guard; SecureDefaultsTest covers the real defaults.
-        $app['config']->set('approval-flow.routes.api_middleware', ['api']);
+        $app['config']->set('approval-flow.routes.middleware', ['api']);
         $app['config']->set('approval-flow.routes.admin_middleware', ['api']);
         $app['config']->set('approval-flow.routes.admin_require_tenant', false);
         $app['config']->set('approval-flow.routes.api_require_tenant', false);
@@ -69,7 +71,7 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('approval-flow.state_driver', EloquentStateDriver::class);
         $app['config']->set('approval-flow.audit_anchor', NullAuditAnchor::class);
         $app['config']->set('approval-flow.auth_verifier', PasswordReauthVerifier::class);
-        $app['config']->set('approval-flow.identity_resolver', SharedDbTenantResolver::class);
+        $app['config']->set('approval-flow.identity_resolver', AuthIdentityResolver::class);
         $app['config']->set('approval-flow.approver_resolvers', [
             'role' => RoleBasedApproverResolver::class,
         ]);
