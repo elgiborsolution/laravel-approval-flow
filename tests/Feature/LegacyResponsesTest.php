@@ -126,19 +126,19 @@ class LegacyResponsesTest extends TestCase
         return ['status' => $status, 'message' => $message, 'data' => null, 'errors' => $old['errors'] ?? null];
     }
 
-    public function test_off_mode_server_errors_keep_laravels_default_body(): void
+    public function test_off_mode_acting_twice_is_a_409_with_a_code(): void
     {
         config(['app.debug' => false]);
-        $this->approveTwice()->assertStatus(500)->assertExactJson(['message' => 'Server Error']);
+        // 2.1: was a 500 (RuntimeException) in 1.x/2.0.
+        $this->approveTwice()->assertStatus(409)->assertJsonPath('error', 'APPROVAL_TASK_NOT_ACTIONABLE');
     }
 
-    public function test_on_mode_hides_server_errors_and_keeps_host_routes_unchanged(): void
+    public function test_on_mode_acting_twice_is_a_409_and_host_routes_keep_their_body(): void
     {
         config(['elgibor.responses.envelope' => true, 'app.debug' => false]);
 
-        // Acting twice is a RuntimeException inside the engine: 500 without internals.
-        $this->approveTwice()
-            ->assertStatus(500)->assertExactJson(['status' => 500, 'message' => 'Server error.', 'data' => null, 'errors' => null]);
+        // Acting twice: 409 with a code (2.1; was a 500 in 2.0).
+        $this->approveTwice()->assertStatus(409)->assertJsonPath('code', 'APPROVAL_TASK_NOT_ACTIONABLE')->assertJsonPath('data', null);
 
         // UnauthorizedActionException thrown from app code on a host route keeps its legacy body.
         Route::middleware('api')->get('host/deny', fn () => throw new UnauthorizedActionException('no'));

@@ -2,6 +2,54 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [2.1.0] - Unreleased
+
+Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the behaviour changes below.
+
+### Changed
+- Approvers positively in another tenant (an existing user whose `TenantResolver::forUser()` is another tenant and
+  whom `TenantResolver::allows()` rejects) get no task, for every resolver; nobody left → `approval.needs_attention`.
+  Delegation uses the same rule instead of reading `tenant_id`.
+- Delegating a closed task or on a non-delegable step answers `409 APPROVAL_TASK_NOT_ACTIONABLE` instead of 500.
+- Stale or concurrent approve / reject / return / cancel / resubmit answer `409 APPROVAL_TASK_NOT_ACTIONABLE` or
+  `409 APPROVAL_CONFLICT` instead of 500.
+- `WorkflowEngine::approve()` / `reject()` gained `array $checklist = []`; protected `lockForAction()` and
+  `enqueueOutbox()` gained trailing optional parameters.
+
+### Added
+- Workflow/step `options` (JSON columns, migration `000017`): `key`, `label`, per-step `permission` (3-segment,
+  required on top of the task assignment for approve/reject/return and instant approval), review `checklist`,
+  `allow_return`, `reason_required_on_reject`, `reason_required_on_return`, `resubmit_to`, `max_resubmits`. The admin
+  `POST /workflows` accepts and validates them.
+- Review checklist on approve/reject/return (`checklist: {key: {valid, note?}}`); approve needs every required item
+  valid; stored on the task, the audit log and the event. `reason` body field (alias of `comment`), 422 when a step
+  requires it.
+- Return for revision (`POST /{instanceId}/return`, `WorkflowEngine::returnForRevision()`): instance state `returned`,
+  record status `returned_status`; requester resubmit (`POST /{instanceId}/resubmit`, `WorkflowEngine::resubmit()`)
+  at the returned or first step, limited by `max_resubmits` / `resubmit.max`. Error codes `APPROVAL_RETURN_NOT_ALLOWED`,
+  `APPROVAL_RESUBMIT_LIMIT`, `APPROVAL_NOT_RETURNED`, `APPROVAL_RETURNED`.
+- Events `ApprovalRejected` (`approval.rejected`), `ApprovalReturned`, `ApprovalResubmitted` with `stepId`, `stepKey`,
+  `actorType`, `actorId`, `reason`, `checklist`, `requesterType`, `requesterId`; `ApprovalEvent::instance()` /
+  `subject()`; `ApprovalEvent::ACTION_TYPES`, `allTypes()`.
+- `events.sync`: dispatch events in-process right after commit (outbox row kept as a leased fallback).
+- Requester-aware resolvers: `Contracts\ContextAwareApproverResolver` + `ApprovalContext`; built-in `permission`
+  (`PermissionApproverResolver`) and `requester_superior` (`RequesterSuperiorApproverResolver`,
+  `ApprovalFlow::resolveSuperiorUsing()`); `ApprovalFlow::resolvePermissionHoldersUsing()`,
+  `resolveActorNamesUsing()`.
+- Timeline `GET /api/approval/subjects/{type}/{id}` (`TimelineService`): steps, approvers, actions, `allowed_actions`
+  and the caller's `task_id`; requester, approvers or `Approval.Requests.View` (`permissions.requests_view`);
+  other tenant 404; constant query count (8).
+- `ApprovalFlow::superiorResolver()`, `permissionHoldersResolver()`, `actorNamesResolver()` return the registered hooks (or null).
+- `permission` resolver fast paths: spatie/laravel-permission `permission()` scope or laravel-authentication
+  `role()->permissions()`, detected without a dependency; Gate scan as the fallback. Benchmark in `tests/Performance`.
+- The resubmit limit counts the record's resubmits in its current approval cycle (since its last approved or rejected
+  request), including requests cancelled while returned.
+- `Testing\ApprovalFake`. MySQL/PostgreSQL concurrency tests (`tests/Concurrency`).
+
+### Fixed
+- MySQL: concurrent approvals of an `all` step could read a stale snapshot taken before the instance lock (duplicate
+  audit `seq`, step never completing); the instance lock is now the first statement of the action transaction.
+
 ## [2.0.0] - 2026-12-26
 
 ### Breaking

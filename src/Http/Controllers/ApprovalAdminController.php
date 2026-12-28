@@ -4,7 +4,9 @@ namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use Dedoc\Scramble\Attributes\QueryParameter;
 use ElgiborSolution\Support\Http\ApiResponse;
+use ESolution\ApprovalFlow\ApprovalFlow;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver;
 use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
@@ -116,10 +118,36 @@ class ApprovalAdminController extends Controller
             'rejection_step_id' => 'nullable|uuid',
             'steps' => 'required|array|min:1',
             'steps.*.name' => 'required|string',
-            'steps.*.resolver_key' => 'required|string',
+            'steps.*.resolver_key' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_string($value) && self::needsSuperiorCallback($value)) {
+                    $fail(self::SUPERIOR_MISSING);
+                }
+            }],
             'steps.*.resolver_params' => 'nullable|array',
             'steps.*.approval_type' => 'nullable|in:any,all',
             'steps.*.can_delegate' => 'nullable|boolean',
+            'options' => 'nullable|array',
+            'steps.*.options' => 'nullable|array',
+            'steps.*.options.key' => 'nullable|string|max:64|distinct',
+            'steps.*.options.label' => 'nullable|string|max:255',
+            'steps.*.options.permission' => ['nullable', 'string', 'max:191', 'regex:'.ApprovalFlow::PERMISSION_PATTERN],
+            'steps.*.options.checklist' => 'nullable|array|max:100',
+            'steps.*.options.checklist.*' => [function (string $attribute, mixed $value, \Closure $fail) {
+                $key = is_array($value) ? ($value['key'] ?? null) : $value;
+                if (! is_string($key) || ! preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $key)
+                    || (is_array($value) && (! is_string($value['label'] ?? '') || ! is_bool($value['required'] ?? true)))) {
+                    $fail('Each checklist item is a key string or {key, label?, required?: bool}.');
+                }
+            }],
+            ...self::sharedOptionRules('options'),
+            ...self::sharedOptionRules('steps.*.options'),
+            'steps.*.options.allow_return' => ['nullable', 'boolean', function (string $attribute, mixed $value, \Closure $fail) use ($request) {
+                $index = (int) explode('.', $attribute)[1];
+                $max = $request->input("steps.{$index}.options.max_resubmits", $request->input('options.max_resubmits'));
+                if ($value && $max !== null && (int) $max === 0) {
+                    $fail('allow_return needs max_resubmits above 0 (a returned request could only be cancelled).');
+                }
+            }],
         ]);
 
         $tenantId = $this->tenantId();
@@ -133,6 +161,7 @@ class ApprovalAdminController extends Controller
             'status' => 'draft',
             'rejection_target' => $request->input('rejection_target', 'draft'),
             'rejection_step_id' => $request->input('rejection_step_id'),
+            'options' => self::onlyOptions($request->input('options'), false),
         ]);
 
         foreach ($request->input('steps') as $order => $stepData) {
@@ -145,6 +174,7 @@ class ApprovalAdminController extends Controller
                 'resolver_params' => $stepData['resolver_params'] ?? null,
                 'approval_type' => $stepData['approval_type'] ?? 'any',
                 'can_delegate' => $stepData['can_delegate'] ?? true,
+                'options' => self::onlyOptions($stepData['options'] ?? null, true),
             ]);
         }
 
@@ -163,6 +193,9 @@ class ApprovalAdminController extends Controller
 
         if ($workflow->status !== 'draft') {
             return ApiResponse::enabled() ? ApiResponse::error('Only draft workflows can be published', 422) : response()->json(['error' => 'Only draft workflows can be published'], 422);
+        }
+        if ($workflow->steps()->pluck('resolver_key')->contains(fn ($key) => self::needsSuperiorCallback((string) $key))) {
+            return ApiResponse::enabled() ? ApiResponse::error(self::SUPERIOR_MISSING, 422) : response()->json(['error' => self::SUPERIOR_MISSING], 422);
         }
 
         DB::transaction(function () use ($workflow) {
@@ -313,5 +346,43 @@ class ApprovalAdminController extends Controller
             ->paginate(20);
 
         return ApiResponse::enabled() ? ApiResponse::paginated($checkpoints) : response()->json($checkpoints);
+    }
+
+    /** 2.1 options valid on a workflow (defaults) and on a step. */
+    private const SHARED_OPTIONS = ['allow_return', 'reason_required_on_reject', 'reason_required_on_return', 'resubmit_to', 'max_resubmits'];
+
+    /** @return array<string, string> */
+    private static function sharedOptionRules(string $prefix): array
+    {
+        return [
+            "{$prefix}.allow_return" => 'nullable|boolean',
+            "{$prefix}.reason_required_on_reject" => 'nullable|boolean',
+            "{$prefix}.reason_required_on_return" => 'nullable|boolean',
+            "{$prefix}.resubmit_to" => 'nullable|in:returned_step,first_step',
+            "{$prefix}.max_resubmits" => 'nullable|integer|min:0|max:100',
+        ];
+    }
+
+    /**
+     * Known option keys only (unknown keys are dropped), null when none.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function onlyOptions(mixed $options, bool $step): ?array
+    {
+        $keys = $step ? [...self::SHARED_OPTIONS, 'key', 'label', 'permission', 'checklist'] : self::SHARED_OPTIONS;
+        $kept = is_array($options) ? array_filter(array_intersect_key($options, array_flip($keys)), fn ($v) => $v !== null) : [];
+
+        return $kept ?: null;
+    }
+
+    private const SUPERIOR_MISSING = 'The requester_superior resolver needs ApprovalFlow::resolveSuperiorUsing() registered in a service provider.';
+
+    /** A step using the requester_superior resolver while the app registered no superior callback. */
+    private static function needsSuperiorCallback(string $resolverKey): bool
+    {
+        $class = config("approval-flow.approver_resolvers.{$resolverKey}");
+
+        return is_string($class) && is_a($class, RequesterSuperiorApproverResolver::class, true) && ApprovalFlow::superiorResolver() === null;
     }
 }

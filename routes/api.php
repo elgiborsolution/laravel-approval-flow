@@ -36,10 +36,13 @@ PackageRoutes::api('approval-flow', function () use ($can) {
     Route::post('/check', [ApprovalController::class, 'check']);
     Route::post('/submit', [ApprovalController::class, 'submit'])->middleware($can('requests_create'));
     Route::get('/pending', [ApprovalController::class, 'pending']);
+    Route::get('/subjects/{type}/{id}', [ApprovalController::class, 'timeline']);
 
     Route::prefix('/{instanceId}')->group(function () {
         Route::post('/approve', [ApprovalController::class, 'approve']);
         Route::post('/reject', [ApprovalController::class, 'reject']);
+        Route::post('/return', [ApprovalController::class, 'returnForRevision']);
+        Route::post('/resubmit', [ApprovalController::class, 'resubmit']);
         Route::get('/status', [ApprovalController::class, 'status']);
         Route::get('/history', [ApprovalController::class, 'history']);
         Route::post('/cancel', [ApprovalController::class, 'cancel']);

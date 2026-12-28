@@ -42,7 +42,13 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
   - [Available Operators](#available-operators)
 - [Approver Resolvers](#approver-resolvers)
   - [Built-in: RoleBasedApproverResolver](#built-in-rolebasedapproverresolver)
+  - [Built-in: permission and requester_superior (2.1)](#built-in-permission-and-requester_superior-21)
   - [Custom Approver Resolver](#custom-approver-resolver)
+- [Registration Workflows (2.1)](#registration-workflows-21)
+  - [Step and workflow options](#step-and-workflow-options)
+  - [Return for revision and resubmit](#return-for-revision-and-resubmit)
+  - [Timeline API](#timeline-api)
+  - [Recipe: registration workflow](#recipe-registration-workflow)
 - [Delegation](#delegation)
 - [Instant Approval](#instant-approval)
 - [SLA Enforcement](#sla-enforcement)
@@ -58,6 +64,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
   - [Custom Tenant Rules](#custom-tenant-rules)
   - [Custom Audit Anchor](#custom-audit-anchor)
   - [Custom SLA Actions](#custom-sla-actions)
+- [Performance](#performance)
 - [Testing](#testing)
 - [Upgrading](#upgrading)
 - [License](#license)
@@ -551,8 +558,11 @@ All routes are prefixed with `/api/approval` (`routes.prefix`) and use `routes.m
 | `POST` | `/check` | Check if action needs approval | `module`, `action`, `data?`, `detail_data?` |
 | `POST` | `/submit` | Submit new approval request (workflow resolved server-side; needs `Approval.Requests.Create`) | `module`, `approvable_type`, `approvable_id`, `action?`, `metadata?` |
 | `GET` | `/pending` | List pending tasks for current user | — |
-| `POST` | `/{instanceId}/approve` | Approve a task | `task_id`, `comment?` |
-| `POST` | `/{instanceId}/reject` | Reject a task | `task_id`, `comment?` |
+| `POST` | `/{instanceId}/approve` | Approve a task | `task_id`, `comment?` / `reason?`, `checklist?` |
+| `POST` | `/{instanceId}/reject` | Reject a task | `task_id`, `comment?` / `reason?`, `checklist?` |
+| `POST` | `/{instanceId}/return` | 2.1: return to the requester for revision (step `allow_return`) | `task_id`, `reason?`, `checklist?` |
+| `POST` | `/{instanceId}/resubmit` | 2.1: requester resubmits a returned request | `comment?` |
+| `GET` | `/subjects/{type}/{id}` | 2.1: approval timeline of a record (`type` = `approvable_types` alias) | — |
 | `GET` | `/{instanceId}/status` | Get instance status with tasks | — |
 | `GET` | `/{instanceId}/history` | Get audit trail with hash verification | — |
 | `POST` | `/{instanceId}/cancel` | Cancel a pending instance | `comment?` |
@@ -623,13 +633,18 @@ Names follow `Module.Resource.Action` and live in `config('approval-flow.permiss
 | `Approval.Metrics.View` | Read metrics |
 | `Approval.AuditLogs.View` | Verify audit chains, list checkpoints |
 | `Approval.Requests.InstantApprove` | Instant-approve every remaining step of a request without being an approver on each step |
+| `Approval.Requests.View` | 2.1: read any request's timeline (`GET /api/approval/subjects/{type}/{id}`) without being its requester or approver (`permissions.requests_view`) |
 
 ```bash
 php artisan authentication:sync-permissions Approval.Requests.Create Approval.Settings.View Approval.Settings.Edit \
   Approval.Workflows.View Approval.Workflows.Create Approval.Workflows.Publish \
   Approval.Rules.View Approval.Rules.Create Approval.Rules.Activate Approval.Metrics.View Approval.AuditLogs.View \
-  Approval.Requests.InstantApprove
+  Approval.Requests.InstantApprove Approval.Requests.View
 ```
+
+Per-step permissions (2.1 step option `permission`, e.g. `DataSales.Salesmen.ApproveHrd`) are your app's own
+abilities: declare them in your module's config so `sync-permissions` finds them. Acting on such a step needs the
+ability **and** an assigned task.
 
 Other public `/api/approval/*` routes need authentication only; who may act is decided by task assignment. Delegation targets must be existing users (default guard's user provider) of the request's tenant who have no task in that step yet.
 
@@ -795,6 +810,49 @@ Resolves approvers by role IDs from your user model:
 
 This queries `auth.providers.users.model` via `whereHas('roles', ...)` or, if there is no `roles()` relation, `whereHas('role', ...)` (laravel-auth's single role on `users.roles_id`). When the users table has the tenant column (`elgibor.tenancy.user_attribute`, default `tenant_id`), only users of the request's tenant are returned.
 
+### Built-in: permission and requester_superior (2.1)
+
+Both are registered in the default `approver_resolvers` (an app that published 2.0 config adds the two lines).
+
+| Key | Approvers | Params |
+|---|---|---|
+| `permission` | Users whose `TenantResolver::forUser()` is the request's tenant holding a 3-segment ability (Gate) | `permission` (else the step's `permission` option) |
+| `requester_superior` | The users `ApprovalFlow::resolveSuperiorUsing()` returns for the requester whose `forUser()` is the request's tenant | none |
+
+> **Large tenants:** without a known permission index the `permission` resolver checks every user with the Gate
+> while holding the request's row lock (about 1 s for 10,000 users, see [Performance](#performance)). Two fast paths
+> are detected without a dependency: spatie/laravel-permission's `permission()` scope (a permission missing in Spatie,
+> or defined for another guard, means nobody) and elgibor-solution/laravel-authentication's `HasCustomRole`
+> (`role.permissions`; an undefined table or column, SQLSTATE 42xxx, falls back to the scan; deadlocks and other errors propagate). The fast paths only find users holding the permission
+> row: super-admins granted through `Gate::before` are not found. Otherwise register
+> `ApprovalFlow::resolvePermissionHoldersUsing()`.
+
+```php
+use ESolution\ApprovalFlow\ApprovalFlow;
+
+// AppServiceProvider::boot()
+ApprovalFlow::resolveSuperiorUsing(fn (string $requesterId, ?Model $subject, ApprovalContext $ctx)
+    => User::find($requesterId)?->supervisor_id);          // id, model, list of them, or null
+// Optional: an indexed query instead of the default Gate scan over the tenant's users
+ApprovalFlow::resolvePermissionHoldersUsing(fn (string $permission, ?string $tenantId)
+    => User::permission($permission)->where('tenant_id', $tenantId)->pluck('id'));
+// Optional: display names in the timeline
+ApprovalFlow::resolveActorNamesUsing(fn (array $userIds) => User::whereKey($userIds)->pluck('name', 'id')->all());
+// Read back (null when not registered): superiorResolver(), permissionHoldersResolver(), actorNamesResolver()
+```
+
+Resolvers that need the request implement `Contracts\ContextAwareApproverResolver`
+(`resolveWithContext(array $params, ApprovalContext $context): array`); `ApprovalContext` carries `instanceId`,
+`tenantId`, `requesterType`, `requesterId`, `approvableType`, `approvableId`, `step` and `subject()` (the model, loaded
+once). 2.0 `ApproverResolver` implementations keep working unchanged.
+
+Whatever the resolver, approvers positively in another tenant are dropped for a request of tenant T: an existing
+user (default guard's user provider) whose `TenantResolver::forUser()` is set and differs from T, and whom
+`TenantResolver::allows($user, T)` does not let in. Non-user refs, unknown users and users whose tenant cannot be
+resolved are kept as in 2.0 (acting still goes through the tenant boundary). If nobody is left the request emits
+`approval.needs_attention`. System-level requests (tenant null) are not filtered. When a context-aware resolver returns nobody,
+the request emits `approval.needs_attention` (or goes to `fallback_approver`) instead of waiting silently.
+
 ### Custom Approver Resolver
 
 1. Implement the `ApproverResolver` contract:
@@ -837,6 +895,131 @@ class DepartmentHeadResolver implements ApproverResolver
     "resolver_params": { "department_id": "dept-uuid" }
 }
 ```
+
+---
+
+## Registration Workflows (2.1)
+
+Primitives for registration-style flows (review checklist, return/resubmit, reasons, per-step permission). All are
+opt-in per workflow/step: a workflow without `options` behaves exactly as in 2.0 (see Upgrading for the 2.1 changes
+that apply to every workflow).
+
+With `enforce_service_auth` false (system jobs, some tests) the service-level checks are skipped: the per-step
+`permission`, the "only the requester resubmits" rule and the assigned-approver check. The HTTP routes still answer
+404 for another tenant's request.
+
+### Step and workflow options
+
+Stored in the JSON `options` column of `approval_workflow_steps` (and `approval_workflows` for defaults that every step
+inherits). Set them through `POST /api/approval-admin/workflows` (`options`, `steps.*.options`; unknown keys are
+dropped) or a seeder.
+
+| Option | Level | Meaning |
+|---|---|---|
+| `key` | step | Stable key for UIs/events (default: the step order) |
+| `label` | step | Display name (default: the step `name`) |
+| `permission` | step | 3-segment ability required to act on the step, in addition to the assigned task (403 otherwise) |
+| `checklist` | step | `[{key, label, required}]` or plain keys (required). Approve needs every required item `valid: true` |
+| `allow_return` | both | Approvers may `return` the request for revision |
+| `reason_required_on_reject` / `reason_required_on_return` | both | 422 (`errors.reason`) without a non-blank reason |
+| `resubmit_to` | both | `returned_step` (default, config `resubmit.restart_at`) or `first_step` |
+| `max_resubmits` | both | Resubmit limit per approval cycle of the record (default config `resubmit.max` = 5). The admin API refuses `0` together with `allow_return` |
+
+Action bodies: `reason` (alias of `comment`) and `checklist` as an object keyed by item key:
+`{"ktp": {"valid": false, "note": "blurred"}, "selfie": {"valid": true}}`. Unknown keys, non-boolean `valid` and
+notes over 1000 characters are 422 (`errors["checklist.<key>"]`). The checklist is stored on the task
+(`metadata.checklist`), in the audit log entry and in the event.
+
+### Return for revision and resubmit
+
+`POST /{instanceId}/return` (assigned approver, step permission) sets the instance `state` to `returned`, expires the
+step's other tasks and writes config `returned_status` (default `returned`) to the record's status column. While
+returned, a new `submit` for the record is refused (409 `APPROVAL_RETURNED`); the requester calls
+`POST /{instanceId}/resubmit`, which restarts at the returned step (or the first step) with new tasks and sets the
+status back to `pending_approval`. The requester can still `cancel` a returned request. The limit counts the record's
+resubmits in its current approval cycle (its requests since the last approved or rejected one) plus requests
+cancelled while returned, and a record whose last request was cancelled while returned cannot be submitted again
+once it is at the limit. A record approved and later edited starts a new budget.
+
+Error codes (envelope: `code`; legacy: `{"error": CODE, "message"}`): `APPROVAL_RETURN_NOT_ALLOWED` (422),
+`APPROVAL_RESUBMIT_LIMIT` (422), `APPROVAL_NOT_RETURNED` (409), `APPROVAL_RETURNED` (409),
+`APPROVAL_TASK_NOT_ACTIONABLE` (409: the task was already acted on, expired or returned, e.g. the loser of two
+simultaneous approvals) and `APPROVAL_CONFLICT` (409: concurrent change, or cancelling a request that is no longer open)
+on approve, reject, return, resubmit and cancel. Return, resubmit and the
+timeline answer 404 for another tenant's request.
+
+### Timeline API
+
+`GET /api/approval/subjects/{type}/{id}`: the record's latest request, for the requester, its approvers, holders of
+`Approval.Requests.View`, `read_access_admin_types`, or anyone of the tenant when `read_access_level` is `tenant`
+(then every user of the tenant sees every record's approvers, reasons and checklist notes; keep `actor` when those
+are sensitive).
+Eight queries whatever the number of steps or actions. `allowed_actions` and `task_id` tell a UI which buttons to show
+and which task to send:
+
+```json
+{"data": {
+  "subject": {"type": "salesman", "id": "42"},
+  "instance": {"id": "…", "state": "pending", "current_step_id": "…", "resubmit_count": 1, "max_resubmits": 5,
+               "submitted_by": {"type": "user", "id": "7", "name": "Rina"}, "created_at": "…", "updated_at": "…"},
+  "current_step": {"id": "…", "key": "hrd", "order": 1, "name": "Validasi HRD"},
+  "steps": [{"id": "…", "key": "hrd", "order": 1, "name": "Validasi HRD", "approval_type": "any", "status": "current",
+             "permission": "DataSales.Salesmen.ApproveHrd", "allow_return": true,
+             "reason_required": {"reject": true, "return": true},
+             "checklist": [{"key": "ktp", "label": "Foto KTP", "required": true}],
+             "approvers": [{"type": "user", "id": "9", "name": "Budi", "state": "pending", "acted_at": null}]}],
+  "actions": [{"seq": 2, "action": "returned", "step_id": "…", "step_key": "hrd", "task_id": "…",
+               "actor": {"type": "user", "id": "9", "name": "Budi"}, "reason": "KTP blurred",
+               "checklist": {"ktp": {"valid": false, "note": "blurred"}}, "created_at": "…"}],
+  "allowed_actions": ["approve", "reject", "return", "cancel"],
+  "task_id": "…"
+}}
+```
+
+Step `status`: `waiting`, `current`, `approved`, `rejected`, `returned`. `allowed_actions` ⊆ `approve`, `reject`,
+`return`, `resubmit`, `cancel`.
+
+### Recipe: registration workflow
+
+Salesman registration: HRD checks the documents (checklist, may return or reject with a reason), then the
+requester's superior approves.
+
+```php
+// config/approval-flow.php
+'approvable_types' => ['salesman' => App\Models\Salesman::class],   // status_txt + tenant_id columns
+
+// AppServiceProvider::boot()
+ApprovalFlow::resolveSuperiorUsing(fn (string $requesterId) => User::find($requesterId)?->supervisor_id);
+
+// database/seeders/SalesmanWorkflowSeeder.php (one per tenant, or tenant_id null for all)
+$wf = ApprovalWorkflow::forceCreate(['id' => (string) Str::uuid(), 'tenant_id' => $tenant, 'slug' => 'salesmen',
+    'name' => 'Pendaftaran Salesman', 'status' => 'active', 'rejection_target' => 'draft',
+    'options' => ['max_resubmits' => 5]]);
+ApprovalWorkflowStep::forceCreate(['id' => (string) Str::uuid(), 'workflow_id' => $wf->id, 'order' => 1,
+    'name' => 'Validasi HRD', 'resolver_key' => 'permission', 'approval_type' => 'any', 'options' => [
+        'key' => 'hrd', 'permission' => 'DataSales.Salesmen.ApproveHrd', 'allow_return' => true,
+        'reason_required_on_reject' => true, 'reason_required_on_return' => true,
+        'checklist' => [['key' => 'ktp', 'label' => 'Foto KTP', 'required' => true],
+                        ['key' => 'selfie', 'label' => 'Foto Selfie', 'required' => true], 'nik', 'name']]]);
+ApprovalWorkflowStep::forceCreate(['id' => (string) Str::uuid(), 'workflow_id' => $wf->id, 'order' => 2,
+    'name' => 'Approval Admin', 'resolver_key' => 'requester_superior', 'approval_type' => 'any',
+    'options' => ['key' => 'admin', 'permission' => 'DataSales.Salesmen.ApproveAdmin']]);
+```
+
+Flow over HTTP (requester submits on create with `module: salesmen`):
+
+```text
+POST /api/approval/submit                {module: salesmen, approvable_type: salesman, approvable_id: 42}
+GET  /api/approval/subjects/salesman/42  -> allowed_actions + task_id for the caller
+POST /api/approval/{id}/return           {task_id, reason: "KTP blurred", checklist: {ktp: {valid: false}}}
+POST /api/approval/{id}/resubmit         (requester, after fixing the record)
+POST /api/approval/{id}/approve          {task_id, checklist: {ktp: {valid: true}, selfie: {valid: true}, nik: {valid: true}, name: {valid: true}}}
+POST /api/approval/{id}/approve          {task_id}   (superior, needs DataSales.Salesmen.ApproveAdmin)
+```
+
+Listen to `ApprovalCompleted` (activate the record, provision the user), `ApprovalRejected` / `ApprovalReturned`
+(notify `$e->requesterId` with `$e->reason` and `$e->checklist`). For UI flows that must see the effect immediately,
+set `events.sync` to true.
 
 ---
 
@@ -972,9 +1155,12 @@ The outbox guarantees at-least-once delivery of approval events. Rows are writte
 | `ApprovalSubmitted` | `approval.submitted` | New instance created |
 | `ApprovalStepAdvanced` | `approval.step_advanced` | Instance moved to next step |
 | `ApprovalCompleted` | `approval.completed` | All steps approved (or instant approval) |
-| `ApprovalNeedsAttention` | `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set) |
+| `ApprovalNeedsAttention` | `approval.needs_attention` | A step has no eligible approver (the requester is its only approver and no `fallback_approver` is set), or a context-aware resolver returned nobody |
+| `ApprovalRejected` | `approval.rejected` | 2.1: a step was rejected (`state` `rejected`, or `pending` when `rejection_target` routed it back) |
+| `ApprovalReturned` | `approval.returned` | 2.1: returned to the requester for revision (`state` `returned`) |
+| `ApprovalResubmitted` | `approval.resubmitted` | 2.1: the requester resubmitted (`state` `pending`) |
 
-All extend `ApprovalEvent` with `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId, ?string $tenantId` (`tenantId` = the row's tenant, null = system level). Laravel matches listeners by class (not parent class), so listen to each class you need (`Event::listen(ApprovalEvent::class, ...)` and string/wildcard listeners such as `approval.*` never fire):
+All extend `ApprovalEvent` with `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId, ?string $tenantId` (`tenantId` = the row's tenant, null = system level). The 2.1 action events also fill `?string $stepId, $stepKey` (the step acted on), `$actorType, $actorId`, `$reason`, `array $checklist` and `$requesterType, $requesterId` (null/empty on the 2.0 events). Helpers: `$e->instance()` and `$e->subject()` (the record, for registered types). `ApprovalEvent::TYPES` lists the 2.0 types, `ApprovalEvent::ACTION_TYPES` the 2.1 ones, `ApprovalEvent::allTypes()` both. Laravel matches listeners by class (not parent class), so listen to each class you need (`Event::listen(ApprovalEvent::class, ...)` and string/wildcard listeners such as `approval.*` never fire):
 
 ```php
 Event::listen(ApprovalCompleted::class, function (ApprovalCompleted $e) {
@@ -1002,7 +1188,14 @@ A row with an unknown `event_type` or a malformed payload is marked `failed` wit
     'retry_delay_seconds'  => 60,
     'lease_seconds'        => 300,
 ],
+'events' => [
+    'sync' => false,   // 2.1: true = dispatch in-process right after commit (no worker wait)
+],
 ```
+
+With `events.sync` the outbox row is still written (claimed with a lease) and marked delivered after the listeners
+ran; a listener exception is reported, never fails the request, and the worker retries the row once the lease
+expires (`approval:process-outbox --recover`). With `outbox.enabled` false and sync on, events dispatch directly.
 
 ### Processing
 
@@ -1259,6 +1452,22 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 
 ---
 
+## Performance
+
+Measured on an Intel Xeon Gold 6138 (2 vCPU), PHP 8.4, `vendor/bin/phpunit tests/Performance`: the `permission`
+resolver finding 20 holders among N users of one tenant.
+
+| Users | Gate scan (SQLite / PostgreSQL 16) | role/permission query (SQLite / PostgreSQL 16) |
+|---|---|---|
+| 1,000 | 77 ms / 116 ms | 15 ms / 32 ms |
+| 10,000 | 1,200 ms / 1,056 ms | 31 ms / 2 ms |
+
+The scan's Gate here is in-memory; with a Gate that queries per user (laravel-authentication without the fast path)
+it is slower still, and it runs inside the action's transaction. The timeline is 8 queries regardless of size
+(`test_timeline_query_count_does_not_grow_with_steps_or_actions`).
+
+---
+
 ## Testing
 
 Run the package tests:
@@ -1270,8 +1479,19 @@ composer analyse   # PHPStan level 5 (baseline)
 composer openapi:check
 ```
 
-In your app, test the API in the envelope mode you run (`config(['elgibor.responses.envelope' => true])`) and
-listen to the event classes with `Event::fake([ApprovalCompleted::class])`.
+In your app, test the API in the envelope mode you run (`config(['elgibor.responses.envelope' => true])`).
+`Testing\ApprovalFake` runs the real engine with sync events captured by `Event::fake()` (throws outside tests):
+
+```php
+$fake = ApprovalFake::fake();
+$this->actingAs($hrd)->postJson("/api/approval/{$id}/return", ['task_id' => $fake->taskFor($salesman, $hrd->id)->id, 'reason' => 'KTP blurred']);
+$fake->assertReturned($salesman, fn (ApprovalReturned $e) => $e->reason === 'KTP blurred');
+// also assertSubmitted / assertStepAdvanced / assertCompleted / assertRejected / assertResubmitted /
+// assertNeedsAttention, assertNotDispatched, assertNothingDispatched, dispatched(), instanceFor()
+```
+
+The package's own suite also runs on MySQL 8.4 and PostgreSQL 16 (`TEST_DB_DRIVER=mysql|pgsql` + `DB_*`), including
+`tests/Concurrency` (8 approver processes on one step: an `any` step advances once, an `all` step completes once).
 
 Format code:
 
@@ -1288,6 +1508,12 @@ Format code:
 `tenant_attribute` / `trust_tenant_header_without_user` / `tenant_resolver` removed (customized values fail loudly),
 a foreign `X-Tenant` is now 403, outbox events are classes, the optional response envelope. Step-by-step diffs for
 every major: [UPGRADE.md](UPGRADE.md).
+
+2.1 needs `php artisan migrate`; changes for every workflow (approvers outside the request's tenant are dropped,
+409 instead of 500 for stale/concurrent actions) are listed in [UPGRADE.md](UPGRADE.md#from-20-to-21). Run `php artisan migrate` (adds the `options` columns and the `returned` state). If you
+published the config, add `permission` / `requester_superior` to `approver_resolvers`, `permissions.requests_view`,
+`events`, `returned_status` and `resubmit` only if you use them (defaults apply otherwise). New outbox types
+(`approval.rejected`, `.returned`, `.resubmitted`) are written; without listeners they are delivered as no-ops.
 
 ---
 

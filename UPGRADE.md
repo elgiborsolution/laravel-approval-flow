@@ -1,5 +1,61 @@
 # Upgrade guide
 
+## From 2.0 to 2.1
+
+A minor release: no config or API is removed, but a few behaviours change for every workflow and subclasses of the
+engine need new parameters. Run `php artisan migrate` (migration `000017` adds nullable `options` JSON columns to
+`approval_workflows` / `approval_workflow_steps` and allows the state `returned` on instances and tasks; on SQLite it
+rewrites the `state` CHECK constraint in place and fails with a clear message on builds with
+`SQLITE_DBCONFIG_DEFENSIVE`).
+
+### Behaviour changes for every workflow
+- **Approvers in another tenant are dropped.** For a request with a tenant, an existing user whose
+  `TenantResolver::forUser()` is another tenant and whom `TenantResolver::allows()` does not let in gets no task
+  (if nobody is left the request emits `approval.needs_attention`). Users without a tenant, unknown users and
+  non-user refs are kept as before. Delegation uses the same rule.
+- Delegating a task that is no longer pending, or on a step with `can_delegate` false, answers
+  `409 APPROVAL_TASK_NOT_ACTIONABLE` instead of 500.
+- **Stale or concurrent actions answer 409, not 500.** Approve / reject / return on a task that is no longer pending:
+  `409 APPROVAL_TASK_NOT_ACTIONABLE`; concurrent modification, or cancelling a request that is not open:
+  `409 APPROVAL_CONFLICT` (`Exceptions\ApprovalActionException`, still a `RuntimeException`).
+- Rejections also write an `approval.rejected` outbox row (delivered as a no-op without listeners). Listeners that
+  iterate `ApprovalEvent::TYPES` still get the 2.0 four (`ApprovalEvent::allTypes()` includes the new ones).
+
+### Subclasses of `Services\WorkflowEngine`
+Add the new trailing parameters to your overrides:
+
+```diff
+-public function approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask
++public function approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null, array $checklist = []): ApprovalTask
+ // reject(): same change
+-protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId): array
++protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId, ?string $instanceId = null): array
+-protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId): void
++protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId, array $extra = []): void
+```
+
+### Config
+If you published `config/approval-flow.php`, copy only what you use:
+
+```diff
+ 'approver_resolvers' => [
+     'role' => RoleBasedApproverResolver::class,
++    'permission' => \ESolution\ApprovalFlow\Drivers\PermissionApproverResolver::class,
++    'requester_superior' => \ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver::class,
+ ],
+ 'permissions' => [
+     ...
++    'requests_view' => 'Approval.Requests.View',
+ ],
++'events' => ['sync' => false],
++'returned_status' => 'returned',
++'resubmit' => ['max' => 5, 'restart_at' => 'returned_step'],
+```
+
+Workflows using `requester_superior` need `ApprovalFlow::resolveSuperiorUsing()`; the admin API refuses to create or
+publish them without it, and at runtime a missing callback is reported and the request flagged
+(`approval.needs_attention`).
+
 ## From 1.x to 2.0
 
 Requires elgibor-solution/laravel-support ^1.1, PHP ^8.3, Laravel 12 or 13.

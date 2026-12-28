@@ -4,6 +4,8 @@ use ESolution\ApprovalFlow\Drivers\AuthIdentityResolver;
 use ESolution\ApprovalFlow\Drivers\EloquentStateDriver;
 use ESolution\ApprovalFlow\Drivers\NullAuditAnchor;
 use ESolution\ApprovalFlow\Drivers\PasswordReauthVerifier;
+use ESolution\ApprovalFlow\Drivers\PermissionApproverResolver;
+use ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver;
 use ESolution\ApprovalFlow\Drivers\RoleBasedApproverResolver;
 
 return [
@@ -167,6 +169,9 @@ return [
         // Lets a user instant-approve every remaining step of a request even
         // when they are not an approver on each of those steps.
         'instant_approve' => 'Approval.Requests.InstantApprove',
+        // 2.1: read any request's timeline (GET /api/approval/subjects/{type}/{id}) without being
+        // its requester or one of its approvers.
+        'requests_view' => 'Approval.Requests.View',
     ],
 
     /*
@@ -193,7 +198,10 @@ return [
     */
     'approver_resolvers' => [
         'role' => RoleBasedApproverResolver::class,
-        // 'permission' => PermissionApproverResolver::class,
+        // 2.1: users of the tenant holding resolver_params.permission (or the step's `permission` option)
+        'permission' => PermissionApproverResolver::class,
+        // 2.1: the requester's superior, from ApprovalFlow::resolveSuperiorUsing()
+        'requester_superior' => RequesterSuperiorApproverResolver::class,
         // 'user'       => UserApproverResolver::class,
         // 'dynamic'    => DynamicApproverResolver::class,
     ],
@@ -242,6 +250,39 @@ return [
         'max_attempts' => 3,
         'retry_delay_seconds' => 60,
         'lease_seconds' => 300, // 5 minutes
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Events (2.1)
+    |--------------------------------------------------------------------------
+    |
+    | sync = false (default): events reach listeners through the outbox worker
+    | (approval:process-outbox). sync = true: they are dispatched in-process
+    | right after the transaction commits (for UI flows); the outbox row is
+    | still written, claimed with a lease, and retried by the worker if a
+    | listener throws.
+    |
+    */
+    'events' => [
+        'sync' => false,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Return for revision / resubmit (2.1)
+    |--------------------------------------------------------------------------
+    |
+    | returned_status: value written to the approvable's status column when an
+    | approver returns the request. resubmit.max / resubmit.restart_at are the
+    | defaults for the workflow/step options max_resubmits and resubmit_to
+    | (returned_step | first_step).
+    |
+    */
+    'returned_status' => 'returned',
+    'resubmit' => [
+        'max' => 5,
+        'restart_at' => 'returned_step',
     ],
 
     /*

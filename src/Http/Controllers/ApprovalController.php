@@ -6,19 +6,34 @@ use Dedoc\Scramble\Attributes\HeaderParameter;
 use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Contracts\ProvidesApprovalData;
+use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Services\AuditService;
 use ESolution\ApprovalFlow\Services\AuthorizationService;
 use ESolution\ApprovalFlow\Services\DelegationService;
 use ESolution\ApprovalFlow\Services\InstantApprovalService;
+use ESolution\ApprovalFlow\Services\TimelineService;
 use ESolution\ApprovalFlow\Services\WorkflowEngine;
 use ESolution\ApprovalFlow\Support\ApprovableTypes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ApprovalController extends Controller
 {
+    /** Body of approve / reject / return. `reason` is the 2.1 name of `comment` (reason wins). */
+    public const ACTION_RULES = [
+        'task_id' => 'required|uuid',
+        'comment' => 'nullable|string',
+        'reason' => 'nullable|string|max:5000',
+        // {item key: {valid, note?}}; keys and required items are checked against the step in WorkflowEngine
+        'checklist' => 'nullable|array',
+        'checklist.*' => 'array',
+        'checklist.*.valid' => 'required|boolean',
+        'checklist.*.note' => 'nullable|string|max:1000',
+    ];
+
     public function __construct(
         protected WorkflowEngine $workflowEngine,
         protected AuditService $auditService,
@@ -125,15 +140,15 @@ class ApprovalController extends Controller
      * POST /api/approval/{instanceId}/approve
      * Approve a task.
      *
+     * 2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),
+     * `checklist` = object keyed by checklist item key: {"ktp": {"valid": true, "note": "..."}}.
+     *
      * Authorization: enforced at service layer (WorkflowEngine::approve).
      */
     #[HeaderParameter('X-Idempotency-Key', 'Optional. A retry with the same key within 24h returns the original result instead of acting twice.')]
     public function approve(Request $request, string $instanceId): JsonResponse
     {
-        $request->validate([
-            'task_id' => 'required|uuid',
-            'comment' => 'nullable|string',
-        ]);
+        $request->validate(self::ACTION_RULES);
 
         $taskId = $request->input('task_id');
 
@@ -146,9 +161,10 @@ class ApprovalController extends Controller
         // Authorization check happens inside WorkflowEngine::approve
         $task = $this->workflowEngine->approve(
             taskId: $taskId,
-            comment: $request->input('comment'),
+            comment: $this->reason($request),
             idempotencyKey: $idempotencyKey,
             tenantId: $tenantId,
+            checklist: $request->input('checklist', []),
         );
 
         return ApiResponse::enabled() ? ApiResponse::success($task) : response()->json(['data' => $task]);
@@ -158,15 +174,15 @@ class ApprovalController extends Controller
      * POST /api/approval/{instanceId}/reject
      * Reject a task.
      *
+     * 2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),
+     * `checklist` = object keyed by checklist item key: {"ktp": {"valid": true, "note": "..."}}.
+     *
      * Authorization: enforced at service layer (WorkflowEngine::reject).
      */
     #[HeaderParameter('X-Idempotency-Key', 'Optional. A retry with the same key within 24h returns the original result instead of acting twice.')]
     public function reject(Request $request, string $instanceId): JsonResponse
     {
-        $request->validate([
-            'task_id' => 'required|uuid',
-            'comment' => 'nullable|string',
-        ]);
+        $request->validate(self::ACTION_RULES);
 
         $taskId = $request->input('task_id');
 
@@ -179,12 +195,81 @@ class ApprovalController extends Controller
         // Authorization check happens inside WorkflowEngine::reject
         $task = $this->workflowEngine->reject(
             taskId: $taskId,
-            comment: $request->input('comment'),
+            comment: $this->reason($request),
             idempotencyKey: $idempotencyKey,
             tenantId: $tenantId,
+            checklist: $request->input('checklist', []),
         );
 
         return ApiResponse::enabled() ? ApiResponse::success($task) : response()->json(['data' => $task]);
+    }
+
+    /**
+     * POST /api/approval/{instanceId}/return
+     * Return the request to the requester for revision (2.1, steps with `allow_return`).
+     *
+     * 2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),
+     * `checklist` = object keyed by checklist item key: {"ktp": {"valid": true, "note": "..."}}.
+     *
+     * Authorization: assigned approver holding the step permission (service layer). Another tenant's
+     * instance answers 404.
+     */
+    #[HeaderParameter('X-Idempotency-Key', 'Optional. A retry with the same key within 24h returns the original result instead of acting twice.')]
+    public function returnForRevision(Request $request, string $instanceId): JsonResponse
+    {
+        $request->validate(self::ACTION_RULES);
+        $this->findInstanceForCaller($instanceId);
+        $this->authorizationService->validateTaskBelongsToInstance($request->input('task_id'), $instanceId);
+
+        $task = $this->workflowEngine->returnForRevision(
+            taskId: $request->input('task_id'),
+            reason: $this->reason($request),
+            checklist: $request->input('checklist', []),
+            idempotencyKey: $request->header('X-Idempotency-Key'),
+            tenantId: $this->identityResolver?->getTenantId(),
+        );
+        $instance = ApprovalInstance::findOrFail($instanceId);
+        $body = ['task' => $task, 'state' => $instance->state];
+
+        return ApiResponse::enabled() ? ApiResponse::success($body) : response()->json(['data' => $body]);
+    }
+
+    /**
+     * POST /api/approval/{instanceId}/resubmit
+     * The requester resubmits a returned request (2.1).
+     *
+     * Authorization: the requester only. Another tenant's instance answers 404.
+     */
+    public function resubmit(Request $request, string $instanceId): JsonResponse
+    {
+        $request->validate(['comment' => 'nullable|string|max:5000']);
+        $this->findInstanceForCaller($instanceId);
+
+        $instance = $this->workflowEngine->resubmit(
+            instanceId: $instanceId,
+            comment: $request->input('comment'),
+            tenantId: $this->identityResolver?->getTenantId(),
+        );
+
+        return ApiResponse::enabled() ? ApiResponse::success($instance) : response()->json(['data' => $instance]);
+    }
+
+    /**
+     * GET /api/approval/subjects/{type}/{id}
+     * Approval timeline of a record (2.1): latest instance, steps, approvers, actions taken and the
+     * actions the caller may take (`allowed_actions`, with the caller's `task_id`).
+     *
+     * `type` is a registered approvable alias (approvable_types). Authorization: requester, approvers,
+     * or `Approval.Requests.View` (permissions.requests_view). Unknown type, another tenant's record or
+     * no approval yet: 404.
+     *
+     * @response array{status: int, message: string, data: array{subject: array{type: string, id: string}, instance: array{id: string, state: 'pending'|'approved'|'rejected'|'returned'|'cancelled'|'expired', current_step_id: string|null, resubmit_count: int, max_resubmits: int, submitted_by: array{type: string|null, id: string|null, name: string|null}, created_at: string|null, updated_at: string|null}, current_step: array{id: string, key: string, order: int, name: string}|null, steps: list<array{id: string, key: string, order: int, name: string, approval_type: 'any'|'all', status: 'waiting'|'current'|'approved'|'rejected'|'returned', permission: string|null, allow_return: bool, reason_required: array{reject: bool, return: bool}, checklist: list<array{key: string, label: string, required: bool}>, approvers: list<array{type: string, id: string, name: string|null, state: string, acted_at: string|null}>}>, actions: list<array{seq: int|null, action: string, step_id: string|null, step_key: string|null, task_id: string|null, actor: array{type: string, id: string, name: string|null}, reason: string|null, checklist: array<string, array{valid: bool, note?: string}>|null, created_at: string}>, allowed_actions: list<'approve'|'reject'|'return'|'resubmit'|'cancel'>, task_id: string|null}, errors: null}|array{data: array{subject: array{type: string, id: string}, instance: array{id: string, state: 'pending'|'approved'|'rejected'|'returned'|'cancelled'|'expired', current_step_id: string|null, resubmit_count: int, max_resubmits: int, submitted_by: array{type: string|null, id: string|null, name: string|null}, created_at: string|null, updated_at: string|null}, current_step: array{id: string, key: string, order: int, name: string}|null, steps: list<array{id: string, key: string, order: int, name: string, approval_type: 'any'|'all', status: 'waiting'|'current'|'approved'|'rejected'|'returned', permission: string|null, allow_return: bool, reason_required: array{reject: bool, return: bool}, checklist: list<array{key: string, label: string, required: bool}>, approvers: list<array{type: string, id: string, name: string|null, state: string, acted_at: string|null}>}>, actions: list<array{seq: int|null, action: string, step_id: string|null, step_key: string|null, task_id: string|null, actor: array{type: string, id: string, name: string|null}, reason: string|null, checklist: array<string, array{valid: bool, note?: string}>|null, created_at: string}>, allowed_actions: list<'approve'|'reject'|'return'|'resubmit'|'cancel'>, task_id: string|null}}
+     */
+    public function timeline(TimelineService $timeline, string $type, string $id): JsonResponse
+    {
+        $data = $timeline->forSubject($type, $id);
+
+        return ApiResponse::enabled() ? ApiResponse::success($data) : response()->json(['data' => $data]);
     }
 
     /**
@@ -334,5 +419,20 @@ class ApprovalController extends Controller
         );
 
         return ApiResponse::enabled() ? ApiResponse::success($instance) : response()->json(['data' => $instance]);
+    }
+
+    protected function reason(Request $request): ?string
+    {
+        return $request->filled('reason') ? $request->input('reason') : $request->input('comment');
+    }
+
+    /** 2.1 endpoints answer 404 for another tenant's (or a missing) instance. */
+    protected function findInstanceForCaller(string $instanceId): ApprovalInstance
+    {
+        $tenantId = $this->identityResolver?->getTenantId();
+
+        return ApprovalInstance::where('id', $instanceId)
+            ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId))
+            ->first() ?? throw new NotFoundHttpException('Approval not found.');
     }
 }

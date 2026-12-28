@@ -2,7 +2,9 @@
 
 namespace ESolution\ApprovalFlow\Models;
 
+use Carbon\Carbon;
 use ESolution\ApprovalFlow\Traits\HasGeneratedColumns;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -18,8 +20,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $rejection_target
  * @property string|null $rejection_step_id
  * @property string $tenant_key
- * @property \Carbon\Carbon|null $created_at
- * @property \Carbon\Carbon|null $updated_at
+ * @property array<string, mixed>|null $options 2.1 workflow defaults for step options (see ApprovalWorkflowStep::option())
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 class ApprovalWorkflow extends Model
 {
@@ -33,7 +36,19 @@ class ApprovalWorkflow extends Model
 
     protected $casts = [
         'version' => 'integer',
+        'options' => 'array',
     ];
+
+    /** `options` is left out while unset, so 2.0 response bodies stay byte-identical. */
+    public function toArray(): array
+    {
+        $array = parent::toArray();
+        if (array_key_exists('options', $array) && $array['options'] === null) {
+            unset($array['options']);
+        }
+
+        return $array;
+    }
 
     public function getTable(): string
     {
@@ -58,7 +73,7 @@ class ApprovalWorkflow extends Model
         return $this->hasMany(ApprovalInstance::class, 'workflow_id');
     }
 
-    public function scopeActive(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', 'active');
     }
