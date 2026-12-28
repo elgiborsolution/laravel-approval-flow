@@ -64,7 +64,7 @@ class ApprovalConcurrencyTest extends TestCase
 
         $results = Workers::run('approve-worker.php', array_map(fn ($id) => [$id], $tasks));
 
-        return [$instance->fresh(), array_column($results, "result"), $results];
+        return [$instance->fresh(), array_column($results, 'result'), $results];
     }
 
     public function test_eight_approvers_on_an_any_step_advance_it_exactly_once(): void

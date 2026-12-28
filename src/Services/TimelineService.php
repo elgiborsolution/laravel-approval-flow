@@ -27,7 +27,15 @@ class TimelineService
     ) {}
 
     /**
-     * @return array<string, mixed>
+     * @return array{
+     *     subject: array{type: string, id: string},
+     *     instance: array{id: string, state: 'pending'|'approved'|'rejected'|'returned'|'cancelled'|'expired', current_step_id: string|null, resubmit_count: int, max_resubmits: int, submitted_by: array{type: string|null, id: string|null, name: string|null}, created_at: string|null, updated_at: string|null},
+     *     current_step: array{id: string, key: string, order: int, name: string}|null,
+     *     steps: list<array{id: string, key: string, order: int, name: string, approval_type: 'any'|'all', status: 'waiting'|'current'|'approved'|'rejected'|'returned', permission: string|null, allow_return: bool, reason_required: array{reject: bool, return: bool}, checklist: list<array{key: string, label: string, required: bool}>, approvers: list<array{type: string, id: string, name: string|null, state: string, acted_at: string|null}>}>,
+     *     actions: list<array{seq: int|null, action: string, step_id: string|null, step_key: string|null, task_id: string|null, actor: array{type: string, id: string, name: string|null}, reason: string|null, checklist: array<string, array{valid: bool, note?: string}>|null, created_at: string}>,
+     *     allowed_actions: list<'approve'|'reject'|'return'|'resubmit'|'cancel'>,
+     *     task_id: string|null
+     * }
      *
      * @throws NotFoundHttpException unknown type, subject not in the caller's tenant, or no approval yet (404)
      * @throws UnauthorizedActionException caller is neither requester, approver nor holder of the view permission (403)
@@ -86,7 +94,7 @@ class TimelineService
                 'actor' => $ref($log->actor_type, (string) $log->actor_id),
                 'reason' => $log->comment,
                 'checklist' => $log->metadata['checklist'] ?? null,
-                'created_at' => $log->created_at?->toIso8601String(),
+                'created_at' => $log->created_at->toIso8601String(),
             ];
         }
 

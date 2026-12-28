@@ -4,6 +4,7 @@ namespace ESolution\ApprovalFlow\Tests\Feature;
 
 use ESolution\ApprovalFlow\ApprovalContext;
 use ESolution\ApprovalFlow\ApprovalFlow;
+use ESolution\ApprovalFlow\Contracts\AuthVerifier;
 use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
 use ESolution\ApprovalFlow\Drivers\PermissionApproverResolver;
 use ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\AssertionFailedError;
 
 /**
  * 2.1 registration-style workflows over HTTP with the secure defaults (identity + tenant required,
@@ -578,7 +580,7 @@ class RegistrationWorkflowTest extends TestCase
         $fake->assertRejected($doc, fn (ApprovalRejected $e) => $e->stepKey === 'hrd');
         $this->assertCount(1, $fake->dispatched(ApprovalRejected::class));
 
-        $this->expectException(\PHPUnit\Framework\AssertionFailedError::class);
+        $this->expectException(AssertionFailedError::class);
         $fake->assertCompleted($doc);
     }
 
@@ -612,7 +614,7 @@ class RegistrationWorkflowTest extends TestCase
 
     public function test_instant_approval_needs_the_step_permission_of_every_remaining_step(): void
     {
-        $this->app->instance(\ESolution\ApprovalFlow\Contracts\AuthVerifier::class, new AlwaysValidVerifier);
+        $this->app->instance(AuthVerifier::class, new AlwaysValidVerifier);
         $this->workflow([['users', ['users' => ['hrd']], ['permission' => 'DataSales.Salesmen.ApproveHrd']]]);
         [, $instance] = $this->submit();
 

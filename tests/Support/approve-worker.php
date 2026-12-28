@@ -5,6 +5,7 @@
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 use ESolution\ApprovalFlow\Services\WorkflowEngine;
+use ESolution\ApprovalFlow\Tests\Support\ListResolver;
 use ESolution\ApprovalFlow\Tests\TestCase;
 
 if (! in_array(getenv('TEST_DB_DRIVER'), ['mysql', 'pgsql'], true)) {
@@ -31,7 +32,7 @@ foreach (['APP_SERVICES_CACHE', 'APP_PACKAGES_CACHE'] as $variable) {
     register_shutdown_function(fn () => @unlink(dirname(__DIR__, 2).'/vendor/orchestra/testbench-core/laravel/'.$path));
 }
 (new ApproveWorker('placeholder'))->boot();
-config(['approval-flow.approver_resolvers' => ['list' => ESolution\ApprovalFlow\Tests\Support\ListResolver::class]]);
+config(['approval-flow.approver_resolvers' => ['list' => ListResolver::class]]);
 $engine = app(WorkflowEngine::class);
 
 touch(getenv('WORKER_READY'));

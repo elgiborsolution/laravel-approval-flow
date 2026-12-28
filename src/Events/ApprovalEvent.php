@@ -128,6 +128,6 @@ abstract class ApprovalEvent
             $optional['requester_id'],
         );
 
-        return $event; // @phpstan-ignore return.type (is_a() above guarantees static)
+        return $event;
     }
 }

@@ -58,6 +58,25 @@
                 },
                 "description": "Not found"
             },
+            "NotFoundHttpException": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "properties": {
+                                "message": {
+                                    "description": "Error overview.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ],
+                            "type": "object"
+                        }
+                    }
+                },
+                "description": "Not found"
+            },
             "ValidationException": {
                 "content": {
                     "application/json": {
@@ -2150,6 +2169,51 @@
                                     "name": {
                                         "type": "string"
                                     },
+                                    "options": {
+                                        "properties": {
+                                            "allow_return": {
+                                                "type": [
+                                                    "boolean",
+                                                    "null"
+                                                ]
+                                            },
+                                            "max_resubmits": {
+                                                "maximum": 100,
+                                                "minimum": 0,
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ]
+                                            },
+                                            "reason_required_on_reject": {
+                                                "type": [
+                                                    "boolean",
+                                                    "null"
+                                                ]
+                                            },
+                                            "reason_required_on_return": {
+                                                "type": [
+                                                    "boolean",
+                                                    "null"
+                                                ]
+                                            },
+                                            "resubmit_to": {
+                                                "enum": [
+                                                    "returned_step",
+                                                    "first_step",
+                                                    null
+                                                ],
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            }
+                                        },
+                                        "type": [
+                                            "object",
+                                            "null"
+                                        ]
+                                    },
                                     "rejection_step_id": {
                                         "format": "uuid",
                                         "type": [
@@ -2195,6 +2259,83 @@
                                                 "name": {
                                                     "type": "string"
                                                 },
+                                                "options": {
+                                                    "properties": {
+                                                        "allow_return": {
+                                                            "type": [
+                                                                "boolean",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "checklist": {
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "maxItems": 100,
+                                                            "type": [
+                                                                "array",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "key": {
+                                                            "maxLength": 64,
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "label": {
+                                                            "maxLength": 255,
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "max_resubmits": {
+                                                            "maximum": 100,
+                                                            "minimum": 0,
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "permission": {
+                                                            "maxLength": 191,
+                                                            "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$",
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "reason_required_on_reject": {
+                                                            "type": [
+                                                                "boolean",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "reason_required_on_return": {
+                                                            "type": [
+                                                                "boolean",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "resubmit_to": {
+                                                            "enum": [
+                                                                "returned_step",
+                                                                "first_step",
+                                                                null
+                                                            ],
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ]
+                                                },
                                                 "resolver_key": {
                                                     "type": "string"
                                                 },
@@ -2215,7 +2356,8 @@
                                             "type": "object"
                                         },
                                         "minItems": 1,
-                                        "type": "array"
+                                        "type": "array",
+                                        "uniqueItems": true
                                     }
                                 },
                                 "required": [
@@ -2795,6 +2937,849 @@
                 ]
             }
         },
+        "/api/approval/subjects/{type}/{id}": {
+            "get": {
+                "description": "`type` is a registered approvable alias (approvable_types). Authorization: requester, approvers,\nor `Approval.Requests.View` (permissions.requests_view). Unknown type, another tenant's record or\nno approval yet: 404.",
+                "operationId": "approval.timeline",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "type",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "properties": {
+                                                        "actions": {
+                                                            "items": {
+                                                                "properties": {
+                                                                    "action": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "actor": {
+                                                                        "properties": {
+                                                                            "id": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "name": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "type": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "type",
+                                                                            "id",
+                                                                            "name"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    "checklist": {
+                                                                        "additionalProperties": {
+                                                                            "properties": {
+                                                                                "note": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "valid": {
+                                                                                    "type": "boolean"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "valid"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": [
+                                                                            "object",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "created_at": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "reason": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "seq": {
+                                                                        "type": [
+                                                                            "integer",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "step_id": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "step_key": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "task_id": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "seq",
+                                                                    "action",
+                                                                    "step_id",
+                                                                    "step_key",
+                                                                    "task_id",
+                                                                    "actor",
+                                                                    "reason",
+                                                                    "checklist",
+                                                                    "created_at"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "allowed_actions": {
+                                                            "items": {
+                                                                "enum": [
+                                                                    "approve",
+                                                                    "reject",
+                                                                    "return",
+                                                                    "resubmit",
+                                                                    "cancel"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "current_step": {
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "key": {
+                                                                    "type": "string"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "order": {
+                                                                    "type": "integer"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "key",
+                                                                "order",
+                                                                "name"
+                                                            ],
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "instance": {
+                                                            "properties": {
+                                                                "created_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "current_step_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "max_resubmits": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "resubmit_count": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "state": {
+                                                                    "enum": [
+                                                                        "pending",
+                                                                        "approved",
+                                                                        "rejected",
+                                                                        "returned",
+                                                                        "cancelled",
+                                                                        "expired"
+                                                                    ],
+                                                                    "type": "string"
+                                                                },
+                                                                "submitted_by": {
+                                                                    "properties": {
+                                                                        "id": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "name": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "type": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "type",
+                                                                        "id",
+                                                                        "name"
+                                                                    ],
+                                                                    "type": "object"
+                                                                },
+                                                                "updated_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "state",
+                                                                "current_step_id",
+                                                                "resubmit_count",
+                                                                "max_resubmits",
+                                                                "submitted_by",
+                                                                "created_at",
+                                                                "updated_at"
+                                                            ],
+                                                            "type": "object"
+                                                        },
+                                                        "steps": {
+                                                            "items": {
+                                                                "properties": {
+                                                                    "allow_return": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "approval_type": {
+                                                                        "enum": [
+                                                                            "any",
+                                                                            "all"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    },
+                                                                    "approvers": {
+                                                                        "items": {
+                                                                            "properties": {
+                                                                                "acted_at": {
+                                                                                    "type": [
+                                                                                        "string",
+                                                                                        "null"
+                                                                                    ]
+                                                                                },
+                                                                                "id": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "name": {
+                                                                                    "type": [
+                                                                                        "string",
+                                                                                        "null"
+                                                                                    ]
+                                                                                },
+                                                                                "state": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "type": {
+                                                                                    "type": "string"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "type",
+                                                                                "id",
+                                                                                "name",
+                                                                                "state",
+                                                                                "acted_at"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": "array"
+                                                                    },
+                                                                    "checklist": {
+                                                                        "items": {
+                                                                            "properties": {
+                                                                                "key": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "label": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "required": {
+                                                                                    "type": "boolean"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "key",
+                                                                                "label",
+                                                                                "required"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": "array"
+                                                                    },
+                                                                    "id": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "key": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "order": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "permission": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "reason_required": {
+                                                                        "properties": {
+                                                                            "reject": {
+                                                                                "type": "boolean"
+                                                                            },
+                                                                            "return": {
+                                                                                "type": "boolean"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "reject",
+                                                                            "return"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    "status": {
+                                                                        "enum": [
+                                                                            "waiting",
+                                                                            "current",
+                                                                            "approved",
+                                                                            "rejected",
+                                                                            "returned"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "id",
+                                                                    "key",
+                                                                    "order",
+                                                                    "name",
+                                                                    "approval_type",
+                                                                    "status",
+                                                                    "permission",
+                                                                    "allow_return",
+                                                                    "reason_required",
+                                                                    "checklist",
+                                                                    "approvers"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "subject": {
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "type",
+                                                                "id"
+                                                            ],
+                                                            "type": "object"
+                                                        },
+                                                        "task_id": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "subject",
+                                                        "instance",
+                                                        "current_step",
+                                                        "steps",
+                                                        "actions",
+                                                        "allowed_actions",
+                                                        "task_id"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                },
+                                                "message": {
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "properties": {
+                                                        "actions": {
+                                                            "items": {
+                                                                "properties": {
+                                                                    "action": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "actor": {
+                                                                        "properties": {
+                                                                            "id": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "name": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "type": {
+                                                                                "type": "string"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "type",
+                                                                            "id",
+                                                                            "name"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    "checklist": {
+                                                                        "additionalProperties": {
+                                                                            "properties": {
+                                                                                "note": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "valid": {
+                                                                                    "type": "boolean"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "valid"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": [
+                                                                            "object",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "created_at": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "reason": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "seq": {
+                                                                        "type": [
+                                                                            "integer",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "step_id": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "step_key": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "task_id": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "seq",
+                                                                    "action",
+                                                                    "step_id",
+                                                                    "step_key",
+                                                                    "task_id",
+                                                                    "actor",
+                                                                    "reason",
+                                                                    "checklist",
+                                                                    "created_at"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "allowed_actions": {
+                                                            "items": {
+                                                                "enum": [
+                                                                    "approve",
+                                                                    "reject",
+                                                                    "return",
+                                                                    "resubmit",
+                                                                    "cancel"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "current_step": {
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "key": {
+                                                                    "type": "string"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "order": {
+                                                                    "type": "integer"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "key",
+                                                                "order",
+                                                                "name"
+                                                            ],
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "instance": {
+                                                            "properties": {
+                                                                "created_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "current_step_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "max_resubmits": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "resubmit_count": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "state": {
+                                                                    "enum": [
+                                                                        "pending",
+                                                                        "approved",
+                                                                        "rejected",
+                                                                        "returned",
+                                                                        "cancelled",
+                                                                        "expired"
+                                                                    ],
+                                                                    "type": "string"
+                                                                },
+                                                                "submitted_by": {
+                                                                    "properties": {
+                                                                        "id": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "name": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "type": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "type",
+                                                                        "id",
+                                                                        "name"
+                                                                    ],
+                                                                    "type": "object"
+                                                                },
+                                                                "updated_at": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "state",
+                                                                "current_step_id",
+                                                                "resubmit_count",
+                                                                "max_resubmits",
+                                                                "submitted_by",
+                                                                "created_at",
+                                                                "updated_at"
+                                                            ],
+                                                            "type": "object"
+                                                        },
+                                                        "steps": {
+                                                            "items": {
+                                                                "properties": {
+                                                                    "allow_return": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "approval_type": {
+                                                                        "enum": [
+                                                                            "any",
+                                                                            "all"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    },
+                                                                    "approvers": {
+                                                                        "items": {
+                                                                            "properties": {
+                                                                                "acted_at": {
+                                                                                    "type": [
+                                                                                        "string",
+                                                                                        "null"
+                                                                                    ]
+                                                                                },
+                                                                                "id": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "name": {
+                                                                                    "type": [
+                                                                                        "string",
+                                                                                        "null"
+                                                                                    ]
+                                                                                },
+                                                                                "state": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "type": {
+                                                                                    "type": "string"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "type",
+                                                                                "id",
+                                                                                "name",
+                                                                                "state",
+                                                                                "acted_at"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": "array"
+                                                                    },
+                                                                    "checklist": {
+                                                                        "items": {
+                                                                            "properties": {
+                                                                                "key": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "label": {
+                                                                                    "type": "string"
+                                                                                },
+                                                                                "required": {
+                                                                                    "type": "boolean"
+                                                                                }
+                                                                            },
+                                                                            "required": [
+                                                                                "key",
+                                                                                "label",
+                                                                                "required"
+                                                                            ],
+                                                                            "type": "object"
+                                                                        },
+                                                                        "type": "array"
+                                                                    },
+                                                                    "id": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "key": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "order": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "permission": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "reason_required": {
+                                                                        "properties": {
+                                                                            "reject": {
+                                                                                "type": "boolean"
+                                                                            },
+                                                                            "return": {
+                                                                                "type": "boolean"
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "reject",
+                                                                            "return"
+                                                                        ],
+                                                                        "type": "object"
+                                                                    },
+                                                                    "status": {
+                                                                        "enum": [
+                                                                            "waiting",
+                                                                            "current",
+                                                                            "approved",
+                                                                            "rejected",
+                                                                            "returned"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "id",
+                                                                    "key",
+                                                                    "order",
+                                                                    "name",
+                                                                    "approval_type",
+                                                                    "status",
+                                                                    "permission",
+                                                                    "allow_return",
+                                                                    "reason_required",
+                                                                    "checklist",
+                                                                    "approvers"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "subject": {
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "type",
+                                                                "id"
+                                                            ],
+                                                            "type": "object"
+                                                        },
+                                                        "task_id": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "subject",
+                                                        "instance",
+                                                        "current_step",
+                                                        "steps",
+                                                        "actions",
+                                                        "allowed_actions",
+                                                        "task_id"
+                                                    ],
+                                                    "type": "object"
+                                                }
+                                            },
+                                            "required": [
+                                                "data"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFoundHttpException"
+                    }
+                },
+                "summary": "Approval timeline of a record (2.1): latest instance, steps, approvers, actions taken and the\nactions the caller may take (`allowed_actions`, with the caller's `task_id`)",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
         "/api/approval/submit": {
             "post": {
                 "description": "The approvable must be a registered type (approvable_types / morph map)\nowned by the caller's tenant. The workflow is resolved server-side: rules\nare evaluated against data loaded from that model (never client `data`);\n`action` is required when the module has rules. Client-supplied\nworkflow_id / rule_id are ignored.\n\nRequires permission: `Approval.Requests.Create`.",
@@ -2910,7 +3895,7 @@
         },
         "/api/approval/{instanceId}/approve": {
             "post": {
-                "description": "Authorization: enforced at service layer (WorkflowEngine::approve).",
+                "description": "2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),\n`checklist` = object keyed by checklist item key: {\"ktp\": {\"valid\": true, \"note\": \"...\"}}.\n\nAuthorization: enforced at service layer (WorkflowEngine::approve).",
                 "operationId": "approval.approve",
                 "parameters": [
                     {
@@ -2933,7 +3918,38 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "checklist": {
+                                        "items": {
+                                            "properties": {
+                                                "note": {
+                                                    "maxLength": 1000,
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "valid": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "valid"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
                                     "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "reason": {
+                                        "maxLength": 5000,
                                         "type": [
                                             "string",
                                             "null"
@@ -3700,7 +4716,7 @@
         },
         "/api/approval/{instanceId}/reject": {
             "post": {
-                "description": "Authorization: enforced at service layer (WorkflowEngine::reject).",
+                "description": "2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),\n`checklist` = object keyed by checklist item key: {\"ktp\": {\"valid\": true, \"note\": \"...\"}}.\n\nAuthorization: enforced at service layer (WorkflowEngine::reject).",
                 "operationId": "approval.reject",
                 "parameters": [
                     {
@@ -3723,7 +4739,38 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "checklist": {
+                                        "items": {
+                                            "properties": {
+                                                "note": {
+                                                    "maxLength": 1000,
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "valid": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "valid"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
                                     "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "reason": {
+                                        "maxLength": 5000,
                                         "type": [
                                             "string",
                                             "null"
@@ -3799,6 +4846,260 @@
                     }
                 },
                 "summary": "Reject a task",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/resubmit": {
+            "post": {
+                "description": "Authorization: the requester only. Another tenant's instance answers 404.",
+                "operationId": "approval.resubmit",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "comment": {
+                                        "maxLength": 5000,
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                },
+                                                "message": {
+                                                    "const": "OK",
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "const": 200,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                }
+                                            },
+                                            "required": [
+                                                "data"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "The requester resubmits a returned request (2.1)",
+                "tags": [
+                    "Approval"
+                ]
+            }
+        },
+        "/api/approval/{instanceId}/return": {
+            "post": {
+                "description": "2.1 body fields: `reason` (alias of `comment`; required when the step sets reason_required_on_*),\n`checklist` = object keyed by checklist item key: {\"ktp\": {\"valid\": true, \"note\": \"...\"}}.\n\nAuthorization: assigned approver holding the step permission (service layer). Another tenant's\ninstance answers 404.",
+                "operationId": "approval.returnForRevision",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "instanceId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Optional. A retry with the same key within 24h returns the original result instead of acting twice.",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "schema": {}
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "checklist": {
+                                        "items": {
+                                            "properties": {
+                                                "note": {
+                                                    "maxLength": 1000,
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "valid": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "valid"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "comment": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "reason": {
+                                        "maxLength": 5000,
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "task_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "task_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "properties": {
+                                                        "state": {
+                                                            "type": "string"
+                                                        },
+                                                        "task": {
+                                                            "$ref": "#/components/schemas/ApprovalTask"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "task",
+                                                        "state"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                },
+                                                "message": {
+                                                    "const": "OK",
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "const": 200,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "properties": {
+                                                        "state": {
+                                                            "type": "string"
+                                                        },
+                                                        "task": {
+                                                            "$ref": "#/components/schemas/ApprovalTask"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "task",
+                                                        "state"
+                                                    ],
+                                                    "type": "object"
+                                                }
+                                            },
+                                            "required": [
+                                                "data"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                },
+                "summary": "Return the request to the requester for revision (2.1, steps with `allow_return`)",
                 "tags": [
                     "Approval"
                 ]
