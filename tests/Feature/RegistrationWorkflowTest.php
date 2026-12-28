@@ -2,8 +2,10 @@
 
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
+use ElgiborSolution\Authentication\Traits\HasCustomRole;
 use ESolution\ApprovalFlow\ApprovalContext;
 use ESolution\ApprovalFlow\ApprovalFlow;
+use ESolution\ApprovalFlow\Contracts\ApproverResolver;
 use ESolution\ApprovalFlow\Contracts\AuthVerifier;
 use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
 use ESolution\ApprovalFlow\Drivers\PermissionApproverResolver;
@@ -36,6 +38,10 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\AssertionFailedError;
 
+if (! trait_exists(HasCustomRole::class)) {
+    require_once __DIR__.'/../Support/laravel-auth-stub.php';
+}
+
 /**
  * 2.1 registration-style workflows over HTTP with the secure defaults (identity + tenant required,
  * service auth on): checklist, required reasons, return/resubmit, requester-aware resolvers,
@@ -59,6 +65,7 @@ class RegistrationWorkflowTest extends TestCase
             'permission' => PermissionApproverResolver::class,
             'requester_superior' => RequesterSuperiorApproverResolver::class,
             'context_probe' => ContextProbeResolver::class,
+            'refs' => RefsResolver::class,
         ]);
         $app['config']->set('auth.providers.users.model', RegUser::class);
     }
@@ -673,13 +680,71 @@ class RegistrationWorkflowTest extends TestCase
         $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
     }
 
-    public function test_a_2_0_resolver_naming_unknown_or_foreign_users_leaves_the_request_for_attention(): void
+    public function test_a_2_0_resolver_naming_another_tenants_user_leaves_the_request_for_attention(): void
     {
-        $this->workflow([['users', ['users' => ['ghost', 'other']]]]);
+        $this->workflow([['users', ['users' => ['other']]]]);
         [, $instance] = $this->submit();
 
         $this->assertSame(0, ApprovalTask::where('instance_id', $instance->id)->count());
         $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
+    }
+
+    public function test_2_0_approvers_whose_tenant_is_unknown_or_who_are_not_users_are_kept(): void
+    {
+        RegUser::create(['id' => 'free', 'tenant_id' => null]);
+        $this->workflow([['refs', ['refs' => [['type' => 'user', 'id' => 'free'], ['type' => 'user', 'id' => 'ghost'], ['type' => 'employee', 'id' => 'e1']]]]]);
+        [, $instance] = $this->submit();
+
+        $this->assertEqualsCanonicalizing(['user:free', 'user:ghost', 'employee:e1'],
+            ApprovalTask::where('instance_id', $instance->id)->get()->map(fn ($t) => $t->assignee_type.':'.$t->assignee_id)->all());
+    }
+
+    public function test_a_user_the_tenancy_gate_lets_into_the_tenant_is_kept(): void
+    {
+        config(['elgibor.tenancy.gate' => 'Tenancy.Enter']);
+        Gate::define('Tenancy.Enter', fn ($user, string $tenant) => $user->getAuthIdentifier() === 'other' && $tenant === 't1');
+        $this->workflow([['users', ['users' => ['other']]]]);
+        [, $instance] = $this->submit();
+
+        $this->assertSame(['other'], ApprovalTask::where('instance_id', $instance->id)->pluck('assignee_id')->all());
+    }
+
+    public function test_superior_callback_output_is_checked_strictly(): void
+    {
+        RegUser::create(['id' => 'free', 'tenant_id' => null]);
+        ApprovalFlow::resolveSuperiorUsing(fn () => [['type' => 'user', 'id' => 'free'], ['type' => 'user', 'id' => 'ghost'], ['type' => 'employee', 'id' => 'e1'], ['type' => 'user', 'id' => 'other'], ['type' => 'user', 'id' => 'boss']]);
+        $this->workflow([['requester_superior', []]]);
+        [, $instance] = $this->submit();
+
+        $this->assertSame(['boss'], ApprovalTask::where('instance_id', $instance->id)->pluck('assignee_id')->all());
+    }
+
+    public function test_delegating_a_closed_task_or_on_a_non_delegable_step_is_a_409(): void
+    {
+        $this->workflow([['users', ['users' => ['hrd']]]]);
+        [, $instance] = $this->submit();
+        $task = $this->task($instance, 'hrd')->id;
+        ApprovalWorkflowStep::query()->update(['can_delegate' => false]);
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/delegate", ['task_id' => $task, 'delegate_type' => 'user', 'delegate_id' => 'hrd2'])
+            ->assertStatus(409)->assertJsonPath('error', 'APPROVAL_TASK_NOT_ACTIONABLE');
+
+        ApprovalWorkflowStep::query()->update(['can_delegate' => true]);
+        $this->act('hrd', 'approve', $instance)->assertOk();
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/delegate", ['task_id' => $task, 'delegate_type' => 'user', 'delegate_id' => 'hrd2'])
+            ->assertStatus(409)->assertJsonPath('error', 'APPROVAL_TASK_NOT_ACTIONABLE');
+    }
+
+    public function test_delegation_uses_the_tenant_resolver(): void
+    {
+        config(['elgibor.tenancy.gate' => 'Tenancy.Enter']);
+        Gate::define('Tenancy.Enter', fn ($user, string $tenant) => $user->getAuthIdentifier() === 'other' && $tenant === 't1');
+        RegUser::create(['id' => 'far', 'tenant_id' => 't3']);
+        $this->workflow([['users', ['users' => ['hrd']]]]);
+        [, $instance] = $this->submit();
+        $task = $this->task($instance, 'hrd')->id;
+
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/delegate", ['task_id' => $task, 'delegate_type' => 'user', 'delegate_id' => 'far'])->assertStatus(422);
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/delegate", ['task_id' => $task, 'delegate_type' => 'user', 'delegate_id' => 'other'])->assertOk();
     }
 
     // ── permission resolver fast paths (S4) ──────────────────
@@ -747,6 +812,46 @@ class RegistrationWorkflowTest extends TestCase
         $this->as('req')->postJson("/api/approval/{$second->id}/cancel")->assertOk();
         $this->as('req')->postJson('/api/approval/submit', ['module' => 'salesmen', 'approvable_type' => 'regdoc', 'approvable_id' => $doc->id])
             ->assertStatus(422)->assertJsonPath('error', 'APPROVAL_RESUBMIT_LIMIT');
+    }
+
+    public function test_resubmit_limit_restarts_after_an_approved_request(): void
+    {
+        $this->registrationWorkflow([], ['max_resubmits' => 1]);
+        $this->grantHrd();
+        self::$grants['boss'] = ['DataSales.Salesmen.ApproveAdmin'];
+        [$doc, $instance] = $this->submit();
+        $this->act('hrd', 'return', $instance, ['reason' => 'x'])->assertOk();
+        $this->act('req', 'resubmit', $instance)->assertOk();
+        $this->act('hrd', 'approve', $instance, ['checklist' => $this->allValid()])->assertOk();
+        $this->act('boss', 'approve', $instance)->assertOk();
+        $this->assertSame('approved', $instance->fresh()->state);
+
+        // the record is edited later and needs approval again: a fresh budget
+        $response = $this->as('req')->postJson('/api/approval/submit', ['module' => 'salesmen', 'approvable_type' => 'regdoc', 'approvable_id' => $doc->id])->assertCreated();
+        $second = ApprovalInstance::findOrFail($response->json('data.id'));
+        $this->act('hrd', 'return', $second, ['reason' => 'x'])->assertOk();
+        $this->assertSame(0, WorkflowEngine::resubmitCount($second));
+        $this->act('req', 'resubmit', $second)->assertOk();
+        $this->act('hrd', 'return', $second, ['reason' => 'x'])->assertOk();
+        $this->act('req', 'resubmit', $second)->assertStatus(422)->assertJsonPath('error', 'APPROVAL_RESUBMIT_LIMIT');
+    }
+
+    public function test_role_permission_fast_path_needs_laravel_auths_trait_and_falls_back_to_the_scan(): void
+    {
+        $role = DB::table('rbac_roles')->insertGetId([]);
+        $perm = DB::table('rbac_permissions')->insertGetId(['name' => 'DataSales.Salesmen.ApproveHrd']);
+        DB::table('rbac_role_permissions')->insert(['roles_id' => $role, 'permissions_id' => $perm]);
+        RbacUser::forceCreate(['id' => 'h1', 'tenant_id' => 't1', 'roles_id' => $role]);
+        RbacUser::forceCreate(['id' => 'g1', 'tenant_id' => 't1', 'roles_id' => null]); // Gate::before style grant, no role
+        self::$grants['h1'] = self::$grants['g1'] = ['DataSales.Salesmen.ApproveHrd'];
+        $resolve = fn () => array_column((new PermissionApproverResolver)->resolve(['permission' => 'DataSales.Salesmen.ApproveHrd'], 't1'), 'id');
+
+        config(['auth.providers.users.model' => RbacUser::class]);
+        $this->assertSame(['h1'], $resolve(), 'trait present: indexed query');
+        config(['auth.providers.users.model' => RoleLookalikeUser::class]);
+        $this->assertEqualsCanonicalizing(['h1', 'g1'], $resolve(), 'role() without the trait: full scan');
+        config(['auth.providers.users.model' => BrokenRoleUser::class]);
+        $this->assertEqualsCanonicalizing(['h1', 'g1'], $resolve(), 'fast path failing: full scan');
     }
 
     // ── conflicts are 409, not 500 (S2) ──────────────────────
@@ -933,9 +1038,11 @@ class RbacPermission extends Model
     public $timestamps = false;
 }
 
-/** laravel-authentication shape: role() -> permissions(), hasPermissionTo(). */
+/** laravel-authentication shape: HasCustomRole, role() -> permissions(), hasPermissionTo(). */
 class RbacUser extends User
 {
+    use HasCustomRole;
+
     protected $table = 'rbac_users';
 
     protected $guarded = [];
@@ -985,5 +1092,53 @@ class VersionBumpingAuditService extends AuditService
         ApprovalInstance::whereKey($instance->id)->increment('version');
 
         return $log;
+    }
+}
+
+class RefsResolver implements ApproverResolver
+{
+    public function resolve(array $params, ?string $tenantId = null): array
+    {
+        return $params['refs'] ?? [];
+    }
+}
+
+/** Same methods as RbacUser but not laravel-authentication's trait. */
+class RoleLookalikeUser extends User
+{
+    protected $table = 'rbac_users';
+
+    protected $guarded = [];
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    public $timestamps = false;
+
+    public function role(): BelongsTo
+    {
+        return $this->belongsTo(RbacRole::class, 'roles_id');
+    }
+
+    public function hasPermissionTo(string $permission): bool
+    {
+        return false;
+    }
+}
+
+class BrokenRoleUser extends RbacUser
+{
+    public function role(): BelongsTo
+    {
+        return $this->belongsTo(BrokenRole::class, 'roles_id');
+    }
+}
+
+class BrokenRole extends RbacRole
+{
+    public function permissions(): BelongsToMany
+    {
+        return $this->belongsToMany(RbacPermission::class, 'missing_role_permissions', 'roles_id', 'permissions_id');
     }
 }

@@ -299,7 +299,6 @@ class SecurityHardeningTest extends TestCase
     public function test_delegate_must_exist_in_tenant(): void
     {
         TestUser::create(['id' => 'other', 'tenant_id' => 'tenant-b']);
-        TestUser::whereKey('a')->update(['tenant_id' => 'tenant-a']); // 2.1: approvers must belong to the request's tenant
         $instance = $this->submitAs('req', $this->workflow([['any', ['a']]], 'invoices', 'tenant-a'), 'tenant-a');
         $this->identity->id = 'a';
         $service = app(DelegationService::class);
