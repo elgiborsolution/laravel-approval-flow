@@ -17,6 +17,7 @@ use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
+use ESolution\ApprovalFlow\Support\ApproverTenancy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -89,6 +90,7 @@ class WorkflowEngine
             ->where('state', 'returned')->exists()) {
             throw ApprovalActionException::returnedUseResubmit();
         }
+        $this->assertResubmitBudget($approvableType, $approvableId, $tenantId, $firstStep->setRelation('workflow', $workflow));
 
         return DB::transaction(function () use (
             $tenantId, $approvableType, $approvableId,
@@ -147,7 +149,7 @@ class WorkflowEngine
 
         $instanceId = $this->instanceIdOf($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
+        return $this->guardConflicts(fn () => DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
             [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
@@ -185,7 +187,7 @@ class WorkflowEngine
             }
 
             return $task->fresh();
-        });
+        }));
     }
 
     /**
@@ -205,7 +207,7 @@ class WorkflowEngine
 
         $instanceId = $this->instanceIdOf($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
+        return $this->guardConflicts(fn () => DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
             [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
@@ -234,7 +236,7 @@ class WorkflowEngine
             $this->enqueueOutbox($instance, 'approval.rejected', $tenantId, $this->actionPayload($instance, $step, $comment, $checklist));
 
             return $task->fresh();
-        });
+        }));
     }
 
     /**
@@ -258,7 +260,7 @@ class WorkflowEngine
 
         $instanceId = $this->instanceIdOf($taskId);
 
-        return DB::transaction(function () use ($taskId, $reason, $checklist, $idempotencyKey, $tenantId, $instanceId) {
+        return $this->guardConflicts(fn () => DB::transaction(function () use ($taskId, $reason, $checklist, $idempotencyKey, $tenantId, $instanceId) {
             [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
@@ -285,7 +287,7 @@ class WorkflowEngine
             $this->enqueueOutbox($instance, 'approval.returned', $tenantId, $this->actionPayload($instance, $step, $reason, $checklist));
 
             return $task->fresh();
-        });
+        }));
     }
 
     /**
@@ -298,7 +300,7 @@ class WorkflowEngine
     {
         $this->authorizationService->authorizeResubmit($instanceId);
 
-        return DB::transaction(function () use ($instanceId, $comment, $tenantId) {
+        return $this->guardConflicts(fn () => DB::transaction(function () use ($instanceId, $comment, $tenantId) {
             $instance = ApprovalInstance::where('id', $instanceId)->lockForUpdate()->firstOrFail();
             if ($instance->state !== 'returned') {
                 throw ApprovalActionException::notReturned();
@@ -306,7 +308,7 @@ class WorkflowEngine
 
             $returnedStep = $instance->currentStep()->with('workflow')->firstOrFail();
             $max = static::maxResubmits($returnedStep);
-            if (static::resubmitCount($instance->id) >= $max) {
+            if (static::resubmitCount($instance) >= $max) {
                 throw ApprovalActionException::resubmitLimit($max);
             }
             $target = $returnedStep->option('resubmit_to', config('approval-flow.resubmit.restart_at', 'returned_step')) === 'first_step'
@@ -328,7 +330,43 @@ class WorkflowEngine
             $this->enqueueOutbox($instance, 'approval.resubmitted', $tenantId, $this->actionPayload($instance, $target, $comment, []));
 
             return $instance->fresh();
-        });
+        }));
+    }
+
+    /**
+     * Maps a concurrent write (version check) to a 409 the client can retry on.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $action
+     * @return T
+     */
+    protected function guardConflicts(\Closure $action): mixed
+    {
+        try {
+            return $action();
+        } catch (ConcurrentModificationException $e) {
+            throw ApprovalActionException::conflict('The request was changed concurrently; reload and retry.', $e);
+        }
+    }
+
+    /**
+     * A record whose last request was cancelled while returned may only be submitted again while it is
+     * under the resubmit limit (otherwise cancel + submit would bypass it).
+     */
+    protected function assertResubmitBudget(string $approvableType, string $approvableId, ?string $tenantId, ApprovalWorkflowStep $firstStep): void
+    {
+        $last = ApprovalInstance::where('approvable_type', $approvableType)->where('approvable_id', $approvableId)
+            ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId))
+            ->orderByDesc('created_at')->orderByDesc('id')->first();
+        if ($last === null || $last->state !== 'cancelled'
+            || ! ApprovalLog::where('instance_id', $last->id)->where('action', 'cancelled')->where('status_from', 'returned')->exists()) {
+            return;
+        }
+        $max = static::maxResubmits($firstStep);
+        if (static::resubmitCount($last) >= $max) {
+            throw ApprovalActionException::resubmitLimit($max);
+        }
     }
 
     /** Resubmits allowed for the request at this step (step/workflow `max_resubmits`, else config `resubmit.max`). */
@@ -337,10 +375,18 @@ class WorkflowEngine
         return (int) $step->option('max_resubmits', config('approval-flow.resubmit.max', 5));
     }
 
-    /** Times the instance was resubmitted (from its append-only log; indexed by instance). */
-    public static function resubmitCount(string $instanceId): int
+    /**
+     * Resubmits used by the record across all its requests: resubmits, plus requests cancelled while
+     * returned (so cancel + submit again cannot reset the limit). From the append-only log, by the
+     * (approvable_type, approvable_id) index.
+     */
+    public static function resubmitCount(ApprovalInstance $instance): int
     {
-        return ApprovalLog::where('instance_id', $instanceId)->where('action', 'resubmitted')->count();
+        return ApprovalLog::where('approvable_type', $instance->approvable_type)
+            ->where('approvable_id', $instance->approvable_id)
+            ->where(fn ($q) => $instance->tenant_id === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $instance->tenant_id))
+            ->where(fn ($q) => $q->where('action', 'resubmitted')->orWhere(fn ($q) => $q->where('action', 'cancelled')->where('status_from', 'returned')))
+            ->count();
     }
 
     /**
@@ -351,13 +397,13 @@ class WorkflowEngine
         // Service-level authorization: verify actor is submitter or assignee
         $this->authorizationService->authorizeCancelAction($instanceId);
 
-        return DB::transaction(function () use ($instanceId, $comment) {
+        return $this->guardConflicts(fn () => DB::transaction(function () use ($instanceId, $comment) {
             $instance = ApprovalInstance::where('id', $instanceId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             if (! in_array($instance->state, ['pending', 'returned'], true)) {
-                throw new \RuntimeException("Instance {$instanceId} is not pending");
+                throw ApprovalActionException::conflict("Instance {$instanceId} is not pending");
             }
 
             // Cancel all pending tasks
@@ -384,7 +430,7 @@ class WorkflowEngine
             );
 
             return $instance->fresh();
-        });
+        }));
     }
 
     /**
@@ -456,11 +502,11 @@ class WorkflowEngine
         $task = ApprovalTask::where('id', $taskId)->lockForUpdate()->firstOrFail();
 
         if ($task->state !== 'pending') {
-            throw new \RuntimeException("Task {$taskId} is not pending (current state: {$task->state})");
+            throw ApprovalActionException::taskNotActionable("Task {$taskId} is not pending (current state: {$task->state})");
         }
 
         if (! $instance->isPending() || $task->step_id !== $instance->current_step_id) {
-            throw new \RuntimeException("Task {$taskId} is no longer actionable");
+            throw ApprovalActionException::taskNotActionable("Task {$taskId} is no longer actionable");
         }
 
         return [$task, $instance, null];
@@ -502,9 +548,11 @@ class WorkflowEngine
             ? $resolver->resolveWithContext($step->resolver_params ?? [], ApprovalContext::for($instance, $step, $tenantId))
             : $resolver->resolve($step->resolver_params ?? [], $tenantId);
 
-        // The requester never gets a task on their own request (unless allow_self_approval)
+        // Only users of the request's tenant (TenantResolver::forUser()), whatever the resolver returned;
+        // the requester never gets a task on their own request (unless allow_self_approval)
+        $inTenant = ApproverTenancy::filter($approvers, $instance->tenant_id);
         $eligible = array_values(array_filter(
-            $approvers,
+            $inTenant,
             fn ($a) => ! $this->authorizationService->isSelfApproval($instance, (string) $a['type'], (string) $a['id'])
         ));
         // 2.0 resolvers returning nobody keep their old (silent) behaviour; context-aware ones are flagged too.
@@ -521,9 +569,11 @@ class WorkflowEngine
                     action: 'needs_attention',
                     statusFrom: $instance->state,
                     statusTo: $instance->state,
-                    comment: $approvers
-                        ? "No eligible approver for step '{$step->name}': the requester is its only approver"
-                        : "No approver resolved for step '{$step->name}'",
+                    comment: match (true) {
+                        ! $approvers => "No approver resolved for step '{$step->name}'",
+                        ! $inTenant => "No approver of the request's tenant for step '{$step->name}'",
+                        default => "No eligible approver for step '{$step->name}': the requester is its only approver",
+                    },
                 );
                 $this->enqueueOutbox($instance, 'approval.needs_attention', $tenantId);
             }
@@ -867,6 +917,9 @@ class WorkflowEngine
                 $errors["checklist.{$key}"] = "Unknown checklist item '{$key}'.";
 
                 continue;
+            }
+            if (is_array($entry) && in_array($entry['valid'] ?? null, [0, 1, '0', '1'], true)) {
+                $entry['valid'] = (bool) $entry['valid']; // same values Laravel's `boolean` rule accepts (form posts)
             }
             if (! is_array($entry) || ! array_key_exists('valid', $entry) || ! is_bool($entry['valid'])) {
                 $errors["checklist.{$key}.valid"] = "Checklist item '{$key}' needs valid: true or false.";

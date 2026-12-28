@@ -2608,6 +2608,43 @@
                                                     "type": "null"
                                                 },
                                                 "message": {
+                                                    "const": "The requester_superior resolver needs ApprovalFlow::resolveSuperiorUsing() registered in a service provider.",
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "const": 422,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "message",
+                                                "data",
+                                                "errors"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "error": {
+                                                    "const": "The requester_superior resolver needs ApprovalFlow::resolveSuperiorUsing() registered in a service provider.",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "error"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "errors": {
+                                                    "type": "null"
+                                                },
+                                                "message": {
                                                     "const": "Only draft workflows can be published",
                                                     "type": "string"
                                                 },
@@ -3978,7 +4015,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalTask"
+                                                    "type": "string"
                                                 },
                                                 "errors": {
                                                     "type": "null"
@@ -4003,7 +4040,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalTask"
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -4070,7 +4107,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                    "type": "string"
                                                 },
                                                 "errors": {
                                                     "type": "null"
@@ -4095,7 +4132,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -4799,7 +4836,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalTask"
+                                                    "type": "string"
                                                 },
                                                 "errors": {
                                                     "type": "null"
@@ -4824,7 +4861,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalTask"
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -4892,7 +4929,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                    "type": "string"
                                                 },
                                                 "errors": {
                                                     "type": "null"
@@ -4917,7 +4954,7 @@
                                         {
                                             "properties": {
                                                 "data": {
-                                                    "$ref": "#/components/schemas/ApprovalInstance"
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -5034,7 +5071,7 @@
                                                             "type": "string"
                                                         },
                                                         "task": {
-                                                            "$ref": "#/components/schemas/ApprovalTask"
+                                                            "type": "string"
                                                         }
                                                     },
                                                     "required": [
@@ -5071,7 +5108,7 @@
                                                             "type": "string"
                                                         },
                                                         "task": {
-                                                            "$ref": "#/components/schemas/ApprovalTask"
+                                                            "type": "string"
                                                         }
                                                     },
                                                     "required": [

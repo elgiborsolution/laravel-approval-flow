@@ -64,6 +64,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
   - [Custom Tenant Rules](#custom-tenant-rules)
   - [Custom Audit Anchor](#custom-audit-anchor)
   - [Custom SLA Actions](#custom-sla-actions)
+- [Performance](#performance)
 - [Testing](#testing)
 - [Upgrading](#upgrading)
 - [License](#license)
@@ -816,6 +817,11 @@ Both are registered in the default `approver_resolvers` (an app that published 2
 | Key | Approvers | Params |
 |---|---|---|
 | `permission` | Users of the request's tenant holding a 3-segment ability (Gate) | `permission` (else the step's `permission` option) |
+
+> **Large tenants:** without a known permission index the `permission` resolver checks every user with the Gate
+> while holding the request's row lock (about 1 s for 10,000 users, see [Performance](#performance)). Users of
+> spatie/laravel-permission (`permission()` scope) or laravel-authentication (`role()->permissions()`) get an indexed
+> query automatically; otherwise register `ApprovalFlow::resolvePermissionHoldersUsing()`.
 | `requester_superior` | Whatever `ApprovalFlow::resolveSuperiorUsing()` returns for the requester | none |
 
 ```php
@@ -834,7 +840,12 @@ ApprovalFlow::resolveActorNamesUsing(fn (array $userIds) => User::whereKey($user
 Resolvers that need the request implement `Contracts\ContextAwareApproverResolver`
 (`resolveWithContext(array $params, ApprovalContext $context): array`); `ApprovalContext` carries `instanceId`,
 `tenantId`, `requesterType`, `requesterId`, `approvableType`, `approvableId`, `step` and `subject()` (the model, loaded
-once). 2.0 `ApproverResolver` implementations keep working unchanged. When a context-aware resolver returns nobody,
+once). 2.0 `ApproverResolver` implementations keep working unchanged.
+
+Whatever the resolver (2.0 ones and the superior callback included), a request of tenant T only gets tasks for
+`user` approvers that exist in the default guard's user provider and whose `TenantResolver::forUser()` is T. Unknown
+users, other tenants, users whose tenant cannot be resolved and non-user refs are dropped; if nobody is left the request
+emits `approval.needs_attention`. System-level requests (tenant null) are not filtered. When a context-aware resolver returns nobody,
 the request emits `approval.needs_attention` (or goes to `fallback_approver`) instead of waiting silently.
 
 ### Custom Approver Resolver
@@ -885,7 +896,12 @@ class DepartmentHeadResolver implements ApproverResolver
 ## Registration Workflows (2.1)
 
 Primitives for registration-style flows (review checklist, return/resubmit, reasons, per-step permission). All are
-opt-in per workflow/step: a workflow without `options` behaves exactly as in 2.0.
+opt-in per workflow/step: a workflow without `options` behaves exactly as in 2.0 (see Upgrading for the 2.1 changes
+that apply to every workflow).
+
+With `enforce_service_auth` false (system jobs, some tests) the service-level checks are skipped: the per-step
+`permission`, the "only the requester resubmits" rule and the assigned-approver check. The HTTP routes still answer
+404 for another tenant's request.
 
 ### Step and workflow options
 
@@ -902,7 +918,7 @@ dropped) or a seeder.
 | `allow_return` | both | Approvers may `return` the request for revision |
 | `reason_required_on_reject` / `reason_required_on_return` | both | 422 (`errors.reason`) without a non-blank reason |
 | `resubmit_to` | both | `returned_step` (default, config `resubmit.restart_at`) or `first_step` |
-| `max_resubmits` | both | Resubmit limit (default config `resubmit.max` = 5) |
+| `max_resubmits` | both | Resubmit limit per record (default config `resubmit.max` = 5). The admin API refuses `0` together with `allow_return` |
 
 Action bodies: `reason` (alias of `comment`) and `checklist` as an object keyed by item key:
 `{"ktp": {"valid": false, "note": "blurred"}, "selfie": {"valid": true}}`. Unknown keys, non-boolean `valid` and
@@ -915,17 +931,24 @@ notes over 1000 characters are 422 (`errors["checklist.<key>"]`). The checklist 
 step's other tasks and writes config `returned_status` (default `returned`) to the record's status column. While
 returned, a new `submit` for the record is refused (409 `APPROVAL_RETURNED`); the requester calls
 `POST /{instanceId}/resubmit`, which restarts at the returned step (or the first step) with new tasks and sets the
-status back to `pending_approval`. The requester can still `cancel` a returned request.
+status back to `pending_approval`. The requester can still `cancel` a returned request. The limit counts the record's
+resubmits across all its requests plus requests cancelled while returned, and a record whose last request was
+cancelled while returned cannot be submitted again once it is at the limit.
 
 Error codes (envelope: `code`; legacy: `{"error": CODE, "message"}`): `APPROVAL_RETURN_NOT_ALLOWED` (422),
-`APPROVAL_RESUBMIT_LIMIT` (422), `APPROVAL_NOT_RETURNED` (409), `APPROVAL_RETURNED` (409). Return, resubmit and the
+`APPROVAL_RESUBMIT_LIMIT` (422), `APPROVAL_NOT_RETURNED` (409), `APPROVAL_RETURNED` (409),
+`APPROVAL_TASK_NOT_ACTIONABLE` (409: the task was already acted on, expired or returned, e.g. the loser of two
+simultaneous approvals) and `APPROVAL_CONFLICT` (409: concurrent change, or cancelling a request that is no longer open)
+on approve, reject, return, resubmit and cancel. Return, resubmit and the
 timeline answer 404 for another tenant's request.
 
 ### Timeline API
 
 `GET /api/approval/subjects/{type}/{id}`: the record's latest request, for the requester, its approvers, holders of
-`Approval.Requests.View`, `read_access_admin_types`, or anyone of the tenant when `read_access_level` is `tenant`.
-Six queries whatever the number of steps or actions. `allowed_actions` and `task_id` tell a UI which buttons to show
+`Approval.Requests.View`, `read_access_admin_types`, or anyone of the tenant when `read_access_level` is `tenant`
+(then every user of the tenant sees every record's approvers, reasons and checklist notes; keep `actor` when those
+are sensitive).
+Seven queries whatever the number of steps or actions. `allowed_actions` and `task_id` tell a UI which buttons to show
 and which task to send:
 
 ```json
@@ -1423,6 +1446,22 @@ To **disable** the package's built-in routes entirely (e.g., to define your own)
 
 ---
 
+## Performance
+
+Measured on an Intel Xeon Gold 6138 (2 vCPU), PHP 8.4, `vendor/bin/phpunit tests/Performance`: the `permission`
+resolver finding 20 holders among N users of one tenant.
+
+| Users | Gate scan (SQLite / PostgreSQL 16) | role/permission query (SQLite / PostgreSQL 16) |
+|---|---|---|
+| 1,000 | 77 ms / 116 ms | 15 ms / 32 ms |
+| 10,000 | 1,200 ms / 1,056 ms | 31 ms / 2 ms |
+
+The scan's Gate here is in-memory; with a Gate that queries per user (laravel-authentication without the fast path)
+it is slower still, and it runs inside the action's transaction. The timeline is 7 queries regardless of size
+(`test_timeline_query_count_does_not_grow_with_steps_or_actions`).
+
+---
+
 ## Testing
 
 Run the package tests:
@@ -1464,7 +1503,8 @@ Format code:
 a foreign `X-Tenant` is now 403, outbox events are classes, the optional response envelope. Step-by-step diffs for
 every major: [UPGRADE.md](UPGRADE.md).
 
-2.1 is backward compatible: run `php artisan migrate` (adds the `options` columns and the `returned` state). If you
+2.1 needs `php artisan migrate`; changes for every workflow (approvers outside the request's tenant are dropped,
+409 instead of 500 for stale/concurrent actions) are listed in [UPGRADE.md](UPGRADE.md#from-20-to-21). Run `php artisan migrate` (adds the `options` columns and the `returned` state). If you
 published the config, add `permission` / `requester_superior` to `approver_resolvers`, `permissions.requests_view`,
 `events`, `returned_status` and `resubmit` only if you use them (defaults apply otherwise). New outbox types
 (`approval.rejected`, `.returned`, `.resubmitted`) are written; without listeners they are delivered as no-ops.

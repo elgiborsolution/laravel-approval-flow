@@ -10,7 +10,6 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Ramsey\Uuid\Uuid;
 
 /**
  * @property string $id
@@ -69,9 +68,7 @@ class ApprovalOutbox extends Model
         }
 
         $row = [
-            // 2.1 event rows take their id outside Str's uuid factory (forceCreate keeps it), so apps and this
-            // package's legacy fixtures that pin Str::createUuidsUsing() sequences keep their 2.0 ids.
-            'id' => isset(ApprovalEvent::ACTION_TYPES[$eventType]) ? Uuid::uuid4()->toString() : Str::uuid()->toString(),
+            'id' => Str::uuid()->toString(),
             'tenant_id' => $tenantId,
             'event_type' => $eventType,
             'payload' => $payload,
@@ -85,7 +82,7 @@ class ApprovalOutbox extends Model
                 'lease_expires_at' => now()->addSeconds((int) config('approval-flow.outbox.lease_seconds', 300)),
             ];
         }
-        $entry = isset(ApprovalEvent::ACTION_TYPES[$eventType]) ? static::forceCreate($row) : static::create($row);
+        $entry = static::create($row);
 
         if ($sync) {
             DB::afterCommit(fn () => static::dispatchNow($eventType, $payload, $tenantId, $entry));

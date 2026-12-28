@@ -19,13 +19,18 @@ use ESolution\ApprovalFlow\Models\ApprovalOutbox;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
+use ESolution\ApprovalFlow\Services\AuditService;
 use ESolution\ApprovalFlow\Services\OutboxProcessor;
+use ESolution\ApprovalFlow\Services\WorkflowEngine;
 use ESolution\ApprovalFlow\Testing\ApprovalFake;
 use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -556,7 +561,7 @@ class RegistrationWorkflowTest extends TestCase
         $small = $count(2);
         $large = $count(6);
         $this->assertSame($small, $large, 'timeline queries must not depend on the number of steps/actions');
-        $this->assertSame(6, $large, "subject, instance, workflow, steps, tasks, logs");
+        $this->assertSame(7, $large, 'subject, instance, workflow, steps, tasks, logs, resubmit count');
     }
 
     // ── fake / outbox types ──────────────────────────────────
@@ -648,7 +653,7 @@ class RegistrationWorkflowTest extends TestCase
         self::$grants['1'] = self::$grants['2'] = ['DataSales.Salesmen.ApproveHrd'];
         $this->workflow([['permission', [], ['permission' => 'DataSales.Salesmen.ApproveHrd']]]);
         $doc = RegDoc::create(['id' => Str::uuid()->toString(), 'tenant_id' => 't1', 'status_txt' => 'draft']);
-        $instance = app(\ESolution\ApprovalFlow\Services\WorkflowEngine::class)->submit('salesmen', RegDoc::class, $doc->id, null, null, [], 't1');
+        $instance = app(WorkflowEngine::class)->submit('salesmen', RegDoc::class, $doc->id, null, null, [], 't1');
 
         $this->assertSame(['1'], ApprovalTask::where('instance_id', $instance->id)->pluck('assignee_id')->all());
     }
@@ -768,8 +773,8 @@ class RegistrationWorkflowTest extends TestCase
     {
         $this->workflow([['users', ['users' => ['hrd']]], ['users', ['users' => ['hrd2']]]]);
         [, $instance] = $this->submit();
-        $this->app->instance(\ESolution\ApprovalFlow\Services\AuditService::class, new VersionBumpingAuditService);
-        $this->app->forgetInstance(\ESolution\ApprovalFlow\Services\WorkflowEngine::class);
+        $this->app->instance(AuditService::class, new VersionBumpingAuditService);
+        $this->app->forgetInstance(WorkflowEngine::class);
 
         $this->act('hrd', 'approve', $instance)->assertStatus(409)->assertJsonPath('error', 'APPROVAL_CONFLICT');
         config(['elgibor.responses.envelope' => true]);
@@ -780,7 +785,7 @@ class RegistrationWorkflowTest extends TestCase
 
     public function test_requester_superior_without_a_callback_flags_the_request_instead_of_failing(): void
     {
-        \Illuminate\Support\Facades\Exceptions::fake();
+        Exceptions::fake();
         $this->workflow([['users', ['users' => ['hrd']]], ['requester_superior', []]]);
         [, $instance] = $this->submit();
 
@@ -788,7 +793,7 @@ class RegistrationWorkflowTest extends TestCase
         $instance->refresh();
         $this->assertSame(2, $instance->currentStep->order);
         $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
-        \Illuminate\Support\Facades\Exceptions::assertReported(fn (\RuntimeException $e) => str_contains($e->getMessage(), 'resolveSuperiorUsing'));
+        Exceptions::assertReported(fn (\RuntimeException $e) => str_contains($e->getMessage(), 'resolveSuperiorUsing'));
     }
 
     public function test_admin_refuses_requester_superior_workflows_without_a_callback(): void
@@ -915,7 +920,7 @@ class RbacRole extends Model
 
     public $timestamps = false;
 
-    public function permissions(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function permissions(): BelongsToMany
     {
         return $this->belongsToMany(RbacPermission::class, 'rbac_role_permissions', 'roles_id', 'permissions_id');
     }
@@ -941,7 +946,7 @@ class RbacUser extends User
 
     public $timestamps = false;
 
-    public function role(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function role(): BelongsTo
     {
         return $this->belongsTo(RbacRole::class, 'roles_id');
     }
@@ -972,7 +977,7 @@ class ScopedPermissionUser extends User
 }
 
 /** Bumps the instance version right after the audit write, like a concurrent writer would. */
-class VersionBumpingAuditService extends \ESolution\ApprovalFlow\Services\AuditService
+class VersionBumpingAuditService extends AuditService
 {
     public function log(ApprovalInstance $instance, string $action, string $statusFrom, string $statusTo, ?string $taskId = null, ?string $comment = null, array $metadata = []): ApprovalLog
     {
@@ -982,4 +987,3 @@ class VersionBumpingAuditService extends \ESolution\ApprovalFlow\Services\AuditS
         return $log;
     }
 }
-

@@ -2,10 +2,38 @@
 
 ## From 2.0 to 2.1
 
-No breaking changes. Run `php artisan migrate` (migration `000017` adds nullable `options` JSON columns to
+A minor release: no config or API is removed, but a few behaviours change for every workflow and subclasses of the
+engine need new parameters. Run `php artisan migrate` (migration `000017` adds nullable `options` JSON columns to
 `approval_workflows` / `approval_workflow_steps` and allows the state `returned` on instances and tasks; on SQLite it
-rewrites the `state` CHECK constraint in place).
+rewrites the `state` CHECK constraint in place and fails with a clear message on builds with
+`SQLITE_DBCONFIG_DEFENSIVE`).
 
+### Behaviour changes for every workflow
+- **Approvers must belong to the request's tenant.** For a request with a tenant, tasks are only created for `user`
+  approvers that exist in the default guard's user provider and whose `TenantResolver::forUser()` equals the
+  request's tenant. Users without a tenant (or whose tenant attribute is missing) are no longer assigned to tenant
+  requests; the request emits `approval.needs_attention` instead. Give such users a tenant, or use
+  `fallback_approver`.
+- **Stale or concurrent actions answer 409, not 500.** Approve / reject / return on a task that is no longer pending:
+  `409 APPROVAL_TASK_NOT_ACTIONABLE`; concurrent modification, or cancelling a request that is not open:
+  `409 APPROVAL_CONFLICT` (`Exceptions\ApprovalActionException`, still a `RuntimeException`).
+- Rejections also write an `approval.rejected` outbox row (delivered as a no-op without listeners). Listeners that
+  iterate `ApprovalEvent::TYPES` still get the 2.0 four (`ApprovalEvent::allTypes()` includes the new ones).
+
+### Subclasses of `Services\WorkflowEngine`
+Add the new trailing parameters to your overrides:
+
+```diff
+-public function approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask
++public function approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null, array $checklist = []): ApprovalTask
+ // reject(): same change
+-protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId): array
++protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId, ?string $instanceId = null): array
+-protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId): void
++protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId, array $extra = []): void
+```
+
+### Config
 If you published `config/approval-flow.php`, copy only what you use:
 
 ```diff
@@ -23,12 +51,9 @@ If you published `config/approval-flow.php`, copy only what you use:
 +'resubmit' => ['max' => 5, 'restart_at' => 'returned_step'],
 ```
 
-Behaviour you may notice without opting in: rejections now also write an `approval.rejected` outbox row
-(delivered as a no-op without listeners); listeners that iterate `ApprovalEvent::TYPES` still get the 2.0 four
-(`ApprovalEvent::allTypes()` includes the new ones).
-
-If you subclass `Services\WorkflowEngine`: `approve()` / `reject()` gained a trailing `array $checklist = []` and the
-protected `lockForAction()` a trailing `?string $instanceId = null`; add them to your overrides.
+Workflows using `requester_superior` need `ApprovalFlow::resolveSuperiorUsing()`; the admin API refuses to create or
+publish them without it, and at runtime a missing callback is reported and the request flagged
+(`approval.needs_attention`).
 
 ## From 1.x to 2.0
 

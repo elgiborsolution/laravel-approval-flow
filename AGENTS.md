@@ -22,15 +22,17 @@ php artisan migrate
   - `checkApprovalRequired(string $module, string $action, array $data = [], array $detailData = [], ?string $tenantId = null): array` → `['required' => bool, 'mode' => ..., 'rule_id'?, 'workflow_id'?]`
   - `submit(string $module, string $approvableType, string $approvableId, ?string $workflowId = null, ?string $ruleId = null, array $metadata = [], ?string $tenantId = null): ApprovalInstance`
   - `approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null, array $checklist = []): ApprovalTask`, `reject(...)` (same signature)
-  - 2.1: `returnForRevision(string $taskId, ?string $reason = null, array $checklist = [], ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask`, `resubmit(string $instanceId, ?string $comment = null, ?string $tenantId = null): ApprovalInstance`, static `maxResubmits(ApprovalWorkflowStep): int`, static `resubmitCount(string $instanceId): int`
+  - 2.1 note: with `enforce_service_auth` false the step permission, requester-only resubmit and assignee checks are skipped (routes still 404 other tenants).
+  - 2.1: `returnForRevision(string $taskId, ?string $reason = null, array $checklist = [], ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask`, `resubmit(string $instanceId, ?string $comment = null, ?string $tenantId = null): ApprovalInstance`, static `maxResubmits(ApprovalWorkflowStep): int`, static `resubmitCount(ApprovalInstance $instance): int` (per record)
   - `cancel(string $instanceId, ?string $comment = null)`, `getStatus(string $instanceId): array`, `getPendingTasks(string $actorType, string $actorId, ?string $tenantId = null): Collection`
 - `Services\TimelineService::forSubject(string $type, string $id): array` (2.1 timeline, see route below).
 - 2.1 `ESolution\ApprovalFlow\ApprovalFlow` (static hooks): `resolveSuperiorUsing(?Closure fn (string $requesterId, ?Model $subject, ApprovalContext $ctx))`, `resolvePermissionHoldersUsing(?Closure fn (string $permission, ?string $tenantId))`, `resolveActorNamesUsing(?Closure fn (array $userIds): array)`, `flush()`, `toApprovers(mixed)`, const `PERMISSION_PATTERN`. `ApprovalContext` (readonly `instanceId, tenantId, requesterType, requesterId, approvableType, approvableId, step`; `subject()`).
 - 2.1 step helpers on `Models\ApprovalWorkflowStep`: `option($name, $default)` (step → workflow → default), `key()`, `permission()`, `checklist()`.
+- 2.1 `Support\ApproverTenancy::filter(array $refs, ?string $tenantId)`: applied in `createTasksForStep` (and instant-approval authority) to every resolver's output; tenant request → only existing `user` refs with `TenantResolver::forUser() === tenant`; empty → needs_attention.
 - Other services: `DelegationService`, `InstantApprovalService`, `SlaService`, `AuditService` (hash chain), `AuthorizationService`, `OutboxProcessor`, `MetricsService`, `RetentionService`, `ConfigResolver`, `RuleEngine`.
 - Trait `Traits\HasApprovalFlow` for approvable models: `approvalInstances()`, `pendingApproval()`, `hasPendingApproval()`, `latestApproval()`.
 - Contracts (bind via config): `IdentityResolver` (actor type/id + tenant), `ApprovableStateDriver` (get/set host model status), `ApproverResolver` (`resolve(array $params, ?string $tenantId)`), 2.1 `ContextAwareApproverResolver extends ApproverResolver` (`resolveWithContext(array $params, ApprovalContext $context)`; empty result → needs_attention), `AuthVerifier` (instant-approval challenge), `AuditAnchor`, `SlaAction`, `ProvidesApprovalData` (model supplies rule data), `RuleEvaluator`.
-- Default drivers: `AuthIdentityResolver` (actor = auth user, tenant = laravel-support `TenantResolver::current()`), `EloquentStateDriver`, `RoleBasedApproverResolver` (key `role`), 2.1 `PermissionApproverResolver` (key `permission`: tenant users passing `Gate::forUser()->allows(params.permission ?? step permission)`, or the app hook), `RequesterSuperiorApproverResolver` (key `requester_superior`), `PasswordReauthVerifier`, `NullAuditAnchor`, `NullIdentityResolver` (rejects all).
+- Default drivers: `AuthIdentityResolver` (actor = auth user, tenant = laravel-support `TenantResolver::current()`), `EloquentStateDriver`, `RoleBasedApproverResolver` (key `role`), 2.1 `PermissionApproverResolver` (key `permission`: users with `TenantResolver::forUser() === tenant` passing `Gate::forUser()->allows(params.permission ?? step permission)`; candidates from the app hook, a Spatie `permission()` scope, a laravel-authentication `role.permissions` relation, else a full Gate scan), `RequesterSuperiorApproverResolver` (key `requester_superior`; no callback → `report()` + empty → needs_attention; admin create/publish refuse such workflows without the callback), `PasswordReauthVerifier`, `NullAuditAnchor`, `NullIdentityResolver` (rejects all).
 
 ### Routes (`routes.enabled`, default true)
 
@@ -96,11 +98,14 @@ needs every required item valid; unknown key / bad value → 422 `errors["checkl
 `metadata.checklist`, the log entry `metadata.checklist` and the event. Missing reason → 422 `errors.reason`
 (ValidationException). Return → instance `state` `returned` (current step kept), status column = `returned_status`;
 `submit` on a returned record → 409 `APPROVAL_RETURNED`; resubmit (requester) → `pending` + new tasks at
-`resubmit_to`; `APPROVAL_RESUBMIT_LIMIT` 422, `APPROVAL_NOT_RETURNED` 409, `APPROVAL_RETURN_NOT_ALLOWED` 422
+`resubmit_to`; `APPROVAL_RESUBMIT_LIMIT` 422 (counted per record across its requests + cancels while returned; a
+record last cancelled while returned cannot be submitted again at the limit), `APPROVAL_NOT_RETURNED` 409,
+`APPROVAL_RETURN_NOT_ALLOWED` 422, `APPROVAL_TASK_NOT_ACTIONABLE` 409 (task not pending / stale round),
+`APPROVAL_CONFLICT` 409 (ConcurrentModificationException, cancel of a closed request)
 (`Exceptions\ApprovalActionException`, laravel-support `ApiException`). Cancel accepts returned instances.
 Timeline body (`data`): `subject{type,id}`, `instance{id,state,current_step_id,resubmit_count,max_resubmits,submitted_by{type,id,name},created_at,updated_at}`,
 `current_step{id,key,order,name}|null`, `steps[{id,key,order,name,approval_type,status(waiting|current|approved|rejected|returned),permission,allow_return,reason_required{reject,return},checklist[],approvers[{type,id,name,state,acted_at}]}]`,
-`actions[{seq,action,step_id,step_key,task_id,actor{type,id,name},reason,checklist,created_at}]`, `allowed_actions` ⊆ approve/reject/return/resubmit/cancel, `task_id`. Six queries, constant.
+`actions[{seq,action,step_id,step_key,task_id,actor{type,id,name},reason,checklist,created_at}]`, `allowed_actions` ⊆ approve/reject/return/resubmit/cancel, `task_id`. Seven queries, constant.
 
 ## Config (`config/approval-flow.php`)
 

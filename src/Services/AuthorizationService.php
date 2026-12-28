@@ -10,6 +10,7 @@ use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
+use ESolution\ApprovalFlow\Support\ApproverTenancy;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -166,7 +167,7 @@ class AuthorizationService
                 $resolver !== null => $resolver->resolve($step->resolver_params ?? [], $instance->tenant_id),
                 default => [],
             };
-            $steps[] = [$step, $approvers];
+            $steps[] = [$step, ApproverTenancy::filter($approvers, $instance->tenant_id)];
         }
 
         foreach ($steps as [$step, $approvers]) {

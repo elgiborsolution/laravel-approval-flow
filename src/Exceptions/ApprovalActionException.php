@@ -15,9 +15,21 @@ use RuntimeException;
  */
 class ApprovalActionException extends RuntimeException implements ApiException
 {
-    public function __construct(string $message, private readonly string $errorCode, private readonly int $status = 422)
+    public function __construct(string $message, private readonly string $errorCode, private readonly int $status = 422, ?\Throwable $previous = null)
     {
-        parent::__construct($message);
+        parent::__construct($message, 0, $previous);
+    }
+
+    /** The task was already acted on, expired, or belongs to a finished round (concurrent or stale action). */
+    public static function taskNotActionable(string $message = 'This task can no longer be acted on.'): self
+    {
+        return new self($message, 'APPROVAL_TASK_NOT_ACTIONABLE', 409);
+    }
+
+    /** The request changed concurrently, or is no longer in a state that allows the action. */
+    public static function conflict(string $message = 'The request was changed concurrently; reload and retry.', ?\Throwable $previous = null): self
+    {
+        return new self($message, 'APPROVAL_CONFLICT', 409, $previous);
     }
 
     public static function returnNotAllowed(): self

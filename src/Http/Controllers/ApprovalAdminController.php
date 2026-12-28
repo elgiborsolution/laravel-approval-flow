@@ -6,6 +6,7 @@ use Dedoc\Scramble\Attributes\QueryParameter;
 use ElgiborSolution\Support\Http\ApiResponse;
 use ESolution\ApprovalFlow\ApprovalFlow;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver;
 use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
@@ -117,7 +118,11 @@ class ApprovalAdminController extends Controller
             'rejection_step_id' => 'nullable|uuid',
             'steps' => 'required|array|min:1',
             'steps.*.name' => 'required|string',
-            'steps.*.resolver_key' => 'required|string',
+            'steps.*.resolver_key' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_string($value) && self::needsSuperiorCallback($value)) {
+                    $fail(self::SUPERIOR_MISSING);
+                }
+            }],
             'steps.*.resolver_params' => 'nullable|array',
             'steps.*.approval_type' => 'nullable|in:any,all',
             'steps.*.can_delegate' => 'nullable|boolean',
@@ -136,6 +141,13 @@ class ApprovalAdminController extends Controller
             }],
             ...self::sharedOptionRules('options'),
             ...self::sharedOptionRules('steps.*.options'),
+            'steps.*.options.allow_return' => ['nullable', 'boolean', function (string $attribute, mixed $value, \Closure $fail) use ($request) {
+                $index = (int) explode('.', $attribute)[1];
+                $max = $request->input("steps.{$index}.options.max_resubmits", $request->input('options.max_resubmits'));
+                if ($value && $max !== null && (int) $max === 0) {
+                    $fail('allow_return needs max_resubmits above 0 (a returned request could only be cancelled).');
+                }
+            }],
         ]);
 
         $tenantId = $this->tenantId();
@@ -181,6 +193,9 @@ class ApprovalAdminController extends Controller
 
         if ($workflow->status !== 'draft') {
             return ApiResponse::enabled() ? ApiResponse::error('Only draft workflows can be published', 422) : response()->json(['error' => 'Only draft workflows can be published'], 422);
+        }
+        if ($workflow->steps()->pluck('resolver_key')->contains(fn ($key) => self::needsSuperiorCallback((string) $key))) {
+            return ApiResponse::enabled() ? ApiResponse::error(self::SUPERIOR_MISSING, 422) : response()->json(['error' => self::SUPERIOR_MISSING], 422);
         }
 
         DB::transaction(function () use ($workflow) {
@@ -359,5 +374,15 @@ class ApprovalAdminController extends Controller
         $kept = is_array($options) ? array_filter(array_intersect_key($options, array_flip($keys)), fn ($v) => $v !== null) : [];
 
         return $kept ?: null;
+    }
+
+    private const SUPERIOR_MISSING = 'The requester_superior resolver needs ApprovalFlow::resolveSuperiorUsing() registered in a service provider.';
+
+    /** A step using the requester_superior resolver while the app registered no superior callback. */
+    private static function needsSuperiorCallback(string $resolverKey): bool
+    {
+        $class = config("approval-flow.approver_resolvers.{$resolverKey}");
+
+        return is_string($class) && is_a($class, RequesterSuperiorApproverResolver::class, true) && ApprovalFlow::superiorResolver() === null;
     }
 }

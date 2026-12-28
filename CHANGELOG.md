@@ -4,7 +4,15 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [2.1.0] - Unreleased
 
-Backward compatible: workflows without the new `options` behave as in 2.0. Run `php artisan migrate`.
+Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the behaviour changes below.
+
+### Changed
+- Approvers are kept inside the request's tenant for every resolver: only existing users whose
+  `TenantResolver::forUser()` is the request's tenant get tasks; otherwise `approval.needs_attention`.
+- Stale or concurrent approve / reject / return / cancel / resubmit answer `409 APPROVAL_TASK_NOT_ACTIONABLE` or
+  `409 APPROVAL_CONFLICT` instead of 500.
+- `WorkflowEngine::approve()` / `reject()` gained `array $checklist = []`; protected `lockForAction()` and
+  `enqueueOutbox()` gained trailing optional parameters.
 
 ### Added
 - Workflow/step `options` (JSON columns, migration `000017`): `key`, `label`, per-step `permission` (3-segment,
@@ -28,7 +36,10 @@ Backward compatible: workflows without the new `options` behave as in 2.0. Run `
   `resolveActorNamesUsing()`.
 - Timeline `GET /api/approval/subjects/{type}/{id}` (`TimelineService`): steps, approvers, actions, `allowed_actions`
   and the caller's `task_id`; requester, approvers or `Approval.Requests.View` (`permissions.requests_view`);
-  other tenant 404; constant query count.
+  other tenant 404; constant query count (7).
+- `permission` resolver fast paths: spatie/laravel-permission `permission()` scope or laravel-authentication
+  `role()->permissions()`, detected without a dependency; Gate scan as the fallback. Benchmark in `tests/Performance`.
+- The resubmit limit counts the record's resubmits across all its requests and requests cancelled while returned.
 - `Testing\ApprovalFake`. MySQL/PostgreSQL concurrency tests (`tests/Concurrency`).
 
 ### Fixed

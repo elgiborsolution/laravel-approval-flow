@@ -16,7 +16,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * 2.1 approval timeline of one subject (latest instance): steps, approvers, actions taken and what
- * the caller may do. A fixed number of queries (subject, instance, workflow, steps, tasks, logs),
+ * the caller may do. A fixed number of queries (subject, instance, workflow, steps, tasks, logs, resubmit count),
  * whatever the number of steps or actions.
  */
 class TimelineService
@@ -48,7 +48,9 @@ class TimelineService
             ->where('approvable_type', $subject->getMorphClass())
             ->where('approvable_id', (string) $subject->getKey())
             ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId))
+            ->orderByRaw("case when state in ('pending', 'returned') then 0 else 1 end") // the open request, if any
             ->orderByDesc('created_at')
+            ->orderByDesc('id') // time-ordered ids (HasUuids) break same-second ties
             ->first();
         if ($instance === null) {
             throw new NotFoundHttpException('Approval not found.');
@@ -129,7 +131,7 @@ class TimelineService
             ];
         })->all();
 
-        $resubmits = $logs->where('action', 'resubmitted')->count();
+        $resubmits = WorkflowEngine::resubmitCount($instance); // across the record's requests
         $maxResubmits = WorkflowEngine::maxResubmits($current ?? $steps->first() ?? new ApprovalWorkflowStep);
         [$allowed, $taskId] = $this->allowedActions($instance, $current, $tasks, $actor, $resubmits, $maxResubmits);
 

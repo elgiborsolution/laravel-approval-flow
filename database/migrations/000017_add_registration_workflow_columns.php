@@ -43,15 +43,33 @@ return new class extends Migration
     /** @param  list<string>  $states */
     private function allowStates(string $table, array $states): void
     {
+        $connection = Schema::getConnection();
+        $prefixed = $connection->getTablePrefix().$table; // raw SQL below needs the connection's table prefix
         $list = "'".implode("','", $states)."'";
 
-        match (Schema::getConnection()->getDriverName()) {
-            'mysql', 'mariadb' => DB::statement("ALTER TABLE {$table} MODIFY state ENUM({$list}) NOT NULL DEFAULT 'pending'"),
-            'pgsql' => DB::unprepared("ALTER TABLE {$table} DROP CONSTRAINT IF EXISTS {$table}_state_check;
-                ALTER TABLE {$table} ADD CONSTRAINT {$table}_state_check CHECK (state IN ({$list}))"),
-            'sqlite' => $this->widenSqliteCheck($table, $list),
+        match ($connection->getDriverName()) {
+            'mysql', 'mariadb' => DB::statement("ALTER TABLE `{$prefixed}` MODIFY `state` ENUM({$list}) NOT NULL DEFAULT 'pending'"),
+            'pgsql' => $this->replacePgsqlCheck($prefixed, $list),
+            'sqlite' => $this->widenSqliteCheck($prefixed, $list),
             default => null, // sqlsrv etc.: enum is a plain string column with a named check; adjust manually
         };
+    }
+
+    /**
+     * Postgres names the inline enum check itself (`<table>_state_check`, shortened to 63 bytes for long
+     * prefixed tables), so look the constraint up instead of guessing its name.
+     */
+    private function replacePgsqlCheck(string $table, string $list): void
+    {
+        $names = DB::select(
+            "select conname from pg_constraint where conrelid = to_regclass(?) and contype = 'c' and pg_get_constraintdef(oid) like '%state%'",
+            [$table]
+        );
+        foreach ($names as $row) {
+            DB::statement('ALTER TABLE "'.$table.'" DROP CONSTRAINT "'.$row->conname.'"');
+        }
+        $name = substr($table, 0, 63 - strlen('_state_check')).'_state_check';
+        DB::statement('ALTER TABLE "'.$table.'" ADD CONSTRAINT "'.$name.'" CHECK (state IN ('.$list.'))');
     }
 
     /**
@@ -68,9 +86,19 @@ return new class extends Migration
         }
 
         $version = (int) DB::selectOne('PRAGMA schema_version')->schema_version;
-        DB::statement('PRAGMA writable_schema = ON');
-        DB::update("update sqlite_master set sql = ? where type = 'table' and name = ?", [$widened, $table]);
-        DB::statement('PRAGMA schema_version = '.($version + 1));
-        DB::statement('PRAGMA writable_schema = OFF');
+        try {
+            DB::statement('PRAGMA writable_schema = ON');
+            DB::update("update sqlite_master set sql = ? where type = 'table' and name = ?", [$widened, $table]);
+            DB::statement('PRAGMA schema_version = '.($version + 1)); // makes SQLite reparse the schema
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                "Cannot widen the state check of {$table}: this SQLite build refuses schema edits (SQLITE_DBCONFIG_DEFENSIVE). "
+                ."Rebuild the table with the states {$list}, or migrate on a connection without the defensive flag.",
+                0,
+                $e
+            );
+        } finally {
+            DB::statement('PRAGMA writable_schema = OFF');
+        }
     }
 };

@@ -19,7 +19,10 @@ class RequesterSuperiorApproverResolver implements ContextAwareApproverResolver
     {
         $callback = ApprovalFlow::superiorResolver();
         if ($callback === null) {
-            throw new \RuntimeException('The requester_superior approver resolver needs ApprovalFlow::resolveSuperiorUsing() in a service provider.');
+            // Never throw here: it would roll back the approval that advanced the request to this step.
+            report(new \RuntimeException('The requester_superior approver resolver needs ApprovalFlow::resolveSuperiorUsing() in a service provider.'));
+
+            return []; // empty => approval.needs_attention
         }
         if ($context->requesterId === null) {
             return [];
