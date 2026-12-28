@@ -145,8 +145,10 @@ class WorkflowEngine
         // Service-level authorization: verify actor is the assigned approver
         $this->authorizationService->authorizeTaskAction($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist) {
-            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+        $instanceId = $this->instanceIdOf($taskId);
+
+        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
             }
@@ -201,8 +203,10 @@ class WorkflowEngine
         // Service-level authorization: verify actor is the assigned approver
         $this->authorizationService->authorizeTaskAction($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist) {
-            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+        $instanceId = $this->instanceIdOf($taskId);
+
+        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist, $instanceId) {
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
             }
@@ -252,8 +256,10 @@ class WorkflowEngine
     ): ApprovalTask {
         $this->authorizationService->authorizeTaskAction($taskId);
 
-        return DB::transaction(function () use ($taskId, $reason, $checklist, $idempotencyKey, $tenantId) {
-            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+        $instanceId = $this->instanceIdOf($taskId);
+
+        return DB::transaction(function () use ($taskId, $reason, $checklist, $idempotencyKey, $tenantId, $instanceId) {
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId, $instanceId);
             if ($existing) {
                 return $existing;
             }
@@ -430,14 +436,15 @@ class WorkflowEngine
      * step-completion counts cannot race), then the task, and verify the task
      * is actionable in the current round.
      *
+     * Pass $instanceId looked up before the transaction: then the instance lock is the transaction's
+     * first statement, so on MySQL (REPEATABLE READ) every later read sees what the previous lock holder
+     * committed (a plain read first would pin an older snapshot: stale chain tail / pending count).
+     *
      * @return array{0: ?ApprovalTask, 1: ?ApprovalInstance, 2: ?ApprovalTask} [task, instance, idempotent replay]
      */
-    protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId): array
+    protected function lockForAction(string $taskId, ?string $idempotencyKey, ?string $tenantId, ?string $instanceId = null): array
     {
-        $instanceId = ApprovalTask::where('id', $taskId)->value('instance_id');
-        if (! $instanceId) {
-            throw (new ModelNotFoundException)->setModel(ApprovalTask::class, [$taskId]);
-        }
+        $instanceId ??= $this->instanceIdOf($taskId);
 
         $instance = ApprovalInstance::where('id', $instanceId)->lockForUpdate()->firstOrFail();
 
@@ -457,6 +464,16 @@ class WorkflowEngine
         }
 
         return [$task, $instance, null];
+    }
+
+    protected function instanceIdOf(string $taskId): string
+    {
+        $instanceId = ApprovalTask::where('id', $taskId)->value('instance_id');
+        if (! $instanceId) {
+            throw (new ModelNotFoundException)->setModel(ApprovalTask::class, [$taskId]);
+        }
+
+        return (string) $instanceId;
     }
 
     /**

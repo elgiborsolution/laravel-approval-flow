@@ -8,6 +8,7 @@ use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
 use ESolution\ApprovalFlow\Drivers\PermissionApproverResolver;
 use ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver;
 use ESolution\ApprovalFlow\Events\ApprovalCompleted;
+use ESolution\ApprovalFlow\Events\ApprovalEvent;
 use ESolution\ApprovalFlow\Events\ApprovalRejected;
 use ESolution\ApprovalFlow\Events\ApprovalResubmitted;
 use ESolution\ApprovalFlow\Events\ApprovalReturned;
@@ -18,6 +19,7 @@ use ESolution\ApprovalFlow\Models\ApprovalTask;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflow;
 use ESolution\ApprovalFlow\Models\ApprovalWorkflowStep;
 use ESolution\ApprovalFlow\Services\OutboxProcessor;
+use ESolution\ApprovalFlow\Testing\ApprovalFake;
 use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
@@ -553,6 +555,71 @@ class RegistrationWorkflowTest extends TestCase
         $large = $count(6);
         $this->assertSame($small, $large, 'timeline queries must not depend on the number of steps/actions');
         $this->assertLessThanOrEqual(8, $large);
+    }
+
+    // ── fake / outbox types ──────────────────────────────────
+
+    public function test_approval_fake_captures_the_flow_without_a_worker(): void
+    {
+        $fake = ApprovalFake::fake();
+        $this->registrationWorkflow();
+        $this->grantHrd();
+        [$doc, $instance] = $this->submit();
+
+        $fake->assertSubmitted($doc);
+        $this->assertSame($instance->id, $fake->instanceFor($doc)->id);
+        $this->assertNotNull($fake->taskFor($doc, 'hrd'));
+        $this->act('hrd', 'return', $instance, ['reason' => 'KTP blurred'])->assertOk();
+        $fake->assertReturned($doc, fn (ApprovalReturned $e) => $e->reason === 'KTP blurred' && $e->requesterId === 'req');
+        $fake->assertNotDispatched(ApprovalRejected::class, $doc);
+        $this->act('req', 'resubmit', $instance)->assertOk();
+        $fake->assertResubmitted($doc);
+        $this->act('hrd', 'reject', $instance, ['reason' => 'fake'])->assertOk();
+        $fake->assertRejected($doc, fn (ApprovalRejected $e) => $e->stepKey === 'hrd');
+        $this->assertCount(1, $fake->dispatched(ApprovalRejected::class));
+
+        $this->expectException(\PHPUnit\Framework\AssertionFailedError::class);
+        $fake->assertCompleted($doc);
+    }
+
+    public function test_action_event_types_build_from_outbox_rows(): void
+    {
+        $payload = ['instance_id' => 'i', 'approvable_type' => 'a', 'approvable_id' => '1', 'state' => 'returned', 'current_step_id' => 's',
+            'step_id' => 's', 'step_key' => 'hrd', 'actor_type' => 'user', 'actor_id' => '7', 'reason' => 'r', 'checklist' => ['k' => ['valid' => false]],
+            'requester_type' => 'user', 'requester_id' => '3'];
+        foreach (ApprovalEvent::ACTION_TYPES as $type => $class) {
+            $e = ApprovalEvent::fromOutbox($type, $payload, 't1');
+            $this->assertInstanceOf($class, $e);
+            $this->assertSame(['s', 'hrd', 'user', '7', 'r', ['k' => ['valid' => false]], 'user', '3', 't1'],
+                [$e->stepId, $e->stepKey, $e->actorType, $e->actorId, $e->reason, $e->checklist, $e->requesterType, $e->requesterId, $e->tenantId]);
+        }
+        $this->assertSame(ApprovalEvent::TYPES + ApprovalEvent::ACTION_TYPES, ApprovalEvent::allTypes());
+        $this->expectException(\InvalidArgumentException::class);
+        ApprovalEvent::fromOutbox('approval.returned', ['checklist' => 'x'] + $payload);
+    }
+
+    public function test_sync_events_without_outbox_dispatch_directly(): void
+    {
+        config(['approval-flow.events.sync' => true, 'approval-flow.outbox.enabled' => false]);
+        Event::fake([ApprovalCompleted::class]);
+        $this->workflow([['users', ['users' => ['hrd']]]]);
+        [, $instance] = $this->submit();
+        $this->act('hrd', 'approve', $instance)->assertOk();
+
+        Event::assertDispatched(ApprovalCompleted::class);
+        $this->assertSame(0, ApprovalOutbox::count());
+    }
+
+    public function test_instant_approval_needs_the_step_permission_of_every_remaining_step(): void
+    {
+        $this->app->instance(\ESolution\ApprovalFlow\Contracts\AuthVerifier::class, new AlwaysValidVerifier);
+        $this->workflow([['users', ['users' => ['hrd']], ['permission' => 'DataSales.Salesmen.ApproveHrd']]]);
+        [, $instance] = $this->submit();
+
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/instant/verify", ['challenge_id' => Str::uuid()->toString(), 'response' => 'x'])->assertForbidden();
+        $this->grantHrd('hrd');
+        $this->as('hrd')->postJson("/api/approval/{$instance->id}/instant/verify", ['challenge_id' => Str::uuid()->toString(), 'response' => 'x'])->assertOk();
+        $this->assertSame('approved', $instance->fresh()->state);
     }
 
     // ── admin ────────────────────────────────────────────────
