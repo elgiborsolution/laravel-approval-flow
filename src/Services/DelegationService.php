@@ -2,10 +2,12 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ESolution\ApprovalFlow\Exceptions\ApprovalActionException;
 use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalDelegation;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
+use ESolution\ApprovalFlow\Support\ApproverTenancy;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,7 +41,7 @@ class DelegationService
                 ->firstOrFail();
 
             if ($task->state !== 'pending') {
-                throw new \RuntimeException("Task {$taskId} is not pending");
+                throw ApprovalActionException::taskNotActionable("Task {$taskId} is not pending");
             }
 
             if ($this->authorizationService->isSelfApproval($instance, $delegateType, $delegateId)) {
@@ -63,7 +65,7 @@ class DelegationService
             // Verify the step allows delegation
             $step = $task->step;
             if ($step && ! $step->can_delegate) {
-                throw new \RuntimeException('This step does not allow delegation');
+                throw ApprovalActionException::taskNotActionable('This step does not allow delegation');
             }
 
             // Store original assignee
@@ -114,7 +116,8 @@ class DelegationService
     }
 
     /**
-     * The delegate must be an existing user (default guard's user provider) of the request's tenant.
+     * The delegate must be an existing user (default guard's user provider) not positively in another
+     * tenant (TenantResolver::forUser()/allows(), the same rule as ApproverTenancy::filter()).
      */
     protected function assertDelegateInTenant(string $type, string $id, ?string $tenantId): void
     {
@@ -125,8 +128,7 @@ class DelegationService
             throw new UnauthorizedActionException('Delegate not found.', 422);
         }
 
-        $userTenant = $user->tenant_id ?? null;
-        if ($tenantId !== null && $userTenant !== null && (string) $userTenant !== $tenantId) {
+        if ($tenantId !== null && ApproverTenancy::isForeign($user, $tenantId)) {
             throw new UnauthorizedActionException('Delegate not found.', 422);
         }
     }

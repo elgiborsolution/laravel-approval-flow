@@ -10,7 +10,6 @@ use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
@@ -19,12 +18,17 @@ use Illuminate\Support\Facades\Gate;
  * ability. The ability is resolver_params.permission, else the step's `permission` option.
  *
  * Candidates, cheapest first: the app hook (ApprovalFlow::resolvePermissionHoldersUsing()), a
- * spatie/laravel-permission style `permission()` query scope, a laravel-authentication style
- * role()->permissions() relation; otherwise every user. Candidates are then checked with
- * TenantResolver::forUser() and the Gate, so a fast path can narrow but never widen the result.
+ * spatie/laravel-permission style `permission()` query scope (a missing permission or another guard
+ * means nobody), laravel-authentication's HasCustomRole role()->permissions() (any failure falls back
+ * to the scan); otherwise every user. Candidates are then checked with TenantResolver::forUser() and
+ * the Gate, so a fast path can narrow but never widen the result: Gate::before super-admins without
+ * the permission row are not found by the fast paths.
  */
 class PermissionApproverResolver implements ContextAwareApproverResolver
 {
+    /** elgibor-solution/laravel-authentication (detected by name, not a dependency). */
+    private const LARAVEL_AUTH_ROLE_TRAIT = 'ElgiborSolution\\Authentication\\Traits\\HasCustomRole';
+
     public function resolve(array $params, ?string $tenantId = null): array
     {
         return $this->holders($params['permission'] ?? null, $tenantId);
@@ -51,11 +55,39 @@ class PermissionApproverResolver implements ContextAwareApproverResolver
         }
         /** @var Model $model */
         $model = $provider->createModel();
-        $candidates = $this->candidates($model, $permission);
-        if ($candidates === null) {
-            return [];
+
+        if (method_exists($model, 'scopePermission')) { // spatie/laravel-permission HasPermissions
+            try {
+                $query = $model->newQuery()->scopes(['permission' => [$permission]]);
+            } catch (\Throwable) {
+                return []; // missing permission or another guard: Spatie knows no holder
+            }
+
+            return $this->collect($query, $model, $permission, $tenantId);
         }
 
+        if (in_array(self::LARAVEL_AUTH_ROLE_TRAIT, class_uses_recursive($model), true)) {
+            try {
+                // In a (nested) transaction = savepoint, so a failing query leaves the caller's transaction usable (Postgres).
+                return $model->getConnection()->transaction(fn () => $this->collect($model->newQuery()->whereHas('role.permissions',
+                    fn ($q) => $q->where($q->getModel()->qualifyColumn('name'), $permission)), $model, $permission, $tenantId));
+            } catch (\Throwable) {
+                // unexpected role/permission schema: fall back to the scan below
+            }
+        }
+
+        // shortcut: no permission index known, so every user is checked with the Gate (streamed by id); register resolvePermissionHoldersUsing() for large user tables.
+        return $this->collect($model->newQuery(), $model, $permission, $tenantId);
+    }
+
+    /**
+     * Candidates that pass TenantResolver::forUser() and the Gate.
+     *
+     * @param  Builder<Model>  $candidates
+     * @return list<array{type: string, id: string}>
+     */
+    protected function collect(Builder $candidates, Model $model, string $permission, ?string $tenantId): array
+    {
         $tenancy = app(TenantResolver::class);
         $refs = [];
         $candidates->lazyById(500, $model->getKeyName())->each(function (Model $user) use ($permission, $tenantId, $tenancy, &$refs) {
@@ -65,33 +97,5 @@ class PermissionApproverResolver implements ContextAwareApproverResolver
         });
 
         return $refs;
-    }
-
-    /**
-     * Narrowest candidate query available without a hard dependency. Null: nobody can hold it.
-     *
-     * @return Builder<Model>|null
-     */
-    protected function candidates(Model $model, string $permission): ?Builder
-    {
-        $query = $model->newQuery();
-
-        if (method_exists($model, 'scopePermission')) { // spatie/laravel-permission HasPermissions
-            try {
-                return $query->scopes(['permission' => [$permission]]);
-            } catch (\Throwable) {
-                return null; // e.g. PermissionDoesNotExist
-            }
-        }
-
-        if (method_exists($model, 'hasPermissionTo') && method_exists($model, 'role')) { // laravel-authentication HasCustomRole
-            $role = $model->role();
-            if ($role instanceof Relation && method_exists($role->getRelated(), 'permissions')) {
-                return $query->whereHas('role.permissions', fn ($q) => $q->where($q->getModel()->qualifyColumn('name'), $permission));
-            }
-        }
-
-        // shortcut: no permission index known, so every user is checked with the Gate (streamed by id); register resolvePermissionHoldersUsing() for large user tables.
-        return $query;
     }
 }

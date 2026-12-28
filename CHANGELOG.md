@@ -7,8 +7,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the behaviour changes below.
 
 ### Changed
-- Approvers are kept inside the request's tenant for every resolver: only existing users whose
-  `TenantResolver::forUser()` is the request's tenant get tasks; otherwise `approval.needs_attention`.
+- Approvers positively in another tenant (an existing user whose `TenantResolver::forUser()` is another tenant and
+  whom `TenantResolver::allows()` rejects) get no task, for every resolver; nobody left → `approval.needs_attention`.
+  Delegation uses the same rule instead of reading `tenant_id`.
+- Delegating a closed task or on a non-delegable step answers `409 APPROVAL_TASK_NOT_ACTIONABLE` instead of 500.
 - Stale or concurrent approve / reject / return / cancel / resubmit answer `409 APPROVAL_TASK_NOT_ACTIONABLE` or
   `409 APPROVAL_CONFLICT` instead of 500.
 - `WorkflowEngine::approve()` / `reject()` gained `array $checklist = []`; protected `lockForAction()` and
@@ -36,10 +38,11 @@ Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the be
   `resolveActorNamesUsing()`.
 - Timeline `GET /api/approval/subjects/{type}/{id}` (`TimelineService`): steps, approvers, actions, `allowed_actions`
   and the caller's `task_id`; requester, approvers or `Approval.Requests.View` (`permissions.requests_view`);
-  other tenant 404; constant query count (7).
+  other tenant 404; constant query count (8).
 - `permission` resolver fast paths: spatie/laravel-permission `permission()` scope or laravel-authentication
   `role()->permissions()`, detected without a dependency; Gate scan as the fallback. Benchmark in `tests/Performance`.
-- The resubmit limit counts the record's resubmits across all its requests and requests cancelled while returned.
+- The resubmit limit counts the record's resubmits in its current approval cycle (since its last approved or rejected
+  request), including requests cancelled while returned.
 - `Testing\ApprovalFake`. MySQL/PostgreSQL concurrency tests (`tests/Concurrency`).
 
 ### Fixed

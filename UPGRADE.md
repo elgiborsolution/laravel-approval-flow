@@ -9,11 +9,12 @@ rewrites the `state` CHECK constraint in place and fails with a clear message on
 `SQLITE_DBCONFIG_DEFENSIVE`).
 
 ### Behaviour changes for every workflow
-- **Approvers must belong to the request's tenant.** For a request with a tenant, tasks are only created for `user`
-  approvers that exist in the default guard's user provider and whose `TenantResolver::forUser()` equals the
-  request's tenant. Users without a tenant (or whose tenant attribute is missing) are no longer assigned to tenant
-  requests; the request emits `approval.needs_attention` instead. Give such users a tenant, or use
-  `fallback_approver`.
+- **Approvers in another tenant are dropped.** For a request with a tenant, an existing user whose
+  `TenantResolver::forUser()` is another tenant and whom `TenantResolver::allows()` does not let in gets no task
+  (if nobody is left the request emits `approval.needs_attention`). Users without a tenant, unknown users and
+  non-user refs are kept as before. Delegation uses the same rule.
+- Delegating a task that is no longer pending, or on a step with `can_delegate` false, answers
+  `409 APPROVAL_TASK_NOT_ACTIONABLE` instead of 500.
 - **Stale or concurrent actions answer 409, not 500.** Approve / reject / return on a task that is no longer pending:
   `409 APPROVAL_TASK_NOT_ACTIONABLE`; concurrent modification, or cancelling a request that is not open:
   `409 APPROVAL_CONFLICT` (`Exceptions\ApprovalActionException`, still a `RuntimeException`).

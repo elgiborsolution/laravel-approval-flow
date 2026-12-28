@@ -57,12 +57,13 @@ return new class extends Migration
 
     /**
      * Postgres names the inline enum check itself (`<table>_state_check`, shortened to 63 bytes for long
-     * prefixed tables), so look the constraint up instead of guessing its name.
+     * prefixed tables), so look the constraint up instead of guessing its name. pg_get_constraintdef()
+     * prints the column as `(state)::text` (quoted only when needed), not as a substring of another name.
      */
     private function replacePgsqlCheck(string $table, string $list): void
     {
         $names = DB::select(
-            "select conname from pg_constraint where conrelid = to_regclass(?) and contype = 'c' and pg_get_constraintdef(oid) like '%state%'",
+            "select conname from pg_constraint where conrelid = to_regclass(?) and contype = 'c' and (pg_get_constraintdef(oid) like '%(state)::%' or pg_get_constraintdef(oid) like '%\"state\"%')",
             [$table]
         );
         foreach ($names as $row) {

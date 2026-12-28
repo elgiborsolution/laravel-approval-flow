@@ -131,7 +131,7 @@ class TimelineService
             ];
         })->all();
 
-        $resubmits = WorkflowEngine::resubmitCount($instance); // across the record's requests
+        $resubmits = WorkflowEngine::resubmitCount($instance); // in the record's current approval cycle
         $maxResubmits = WorkflowEngine::maxResubmits($current ?? $steps->first() ?? new ApprovalWorkflowStep);
         [$allowed, $taskId] = $this->allowedActions($instance, $current, $tasks, $actor, $resubmits, $maxResubmits);
 

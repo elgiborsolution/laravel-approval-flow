@@ -5,8 +5,9 @@ namespace ESolution\ApprovalFlow\Drivers;
 use ESolution\ApprovalFlow\ApprovalContext;
 use ESolution\ApprovalFlow\ApprovalFlow;
 use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
+use ESolution\ApprovalFlow\Support\ApproverTenancy;
 
-/** Key `requester_superior`: whoever ApprovalFlow::resolveSuperiorUsing() returns for the requester. */
+/** Key `requester_superior`: the users ApprovalFlow::resolveSuperiorUsing() returns for the requester that belong to the request's tenant. */
 class RequesterSuperiorApproverResolver implements ContextAwareApproverResolver
 {
     /** Without the request there is no requester. */
@@ -28,6 +29,7 @@ class RequesterSuperiorApproverResolver implements ContextAwareApproverResolver
             return [];
         }
 
-        return ApprovalFlow::toApprovers($callback($context->requesterId, $context->subject(), $context));
+        // Strict: only existing users of the request's tenant (the engine's filter alone keeps unknown/tenantless refs).
+        return ApproverTenancy::strict(ApprovalFlow::toApprovers($callback($context->requesterId, $context->subject(), $context)), $context->tenantId);
     }
 }

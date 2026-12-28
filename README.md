@@ -816,13 +816,16 @@ Both are registered in the default `approver_resolvers` (an app that published 2
 
 | Key | Approvers | Params |
 |---|---|---|
-| `permission` | Users of the request's tenant holding a 3-segment ability (Gate) | `permission` (else the step's `permission` option) |
+| `permission` | Users whose `TenantResolver::forUser()` is the request's tenant holding a 3-segment ability (Gate) | `permission` (else the step's `permission` option) |
+| `requester_superior` | The users `ApprovalFlow::resolveSuperiorUsing()` returns for the requester whose `forUser()` is the request's tenant | none |
 
 > **Large tenants:** without a known permission index the `permission` resolver checks every user with the Gate
-> while holding the request's row lock (about 1 s for 10,000 users, see [Performance](#performance)). Users of
-> spatie/laravel-permission (`permission()` scope) or laravel-authentication (`role()->permissions()`) get an indexed
-> query automatically; otherwise register `ApprovalFlow::resolvePermissionHoldersUsing()`.
-| `requester_superior` | Whatever `ApprovalFlow::resolveSuperiorUsing()` returns for the requester | none |
+> while holding the request's row lock (about 1 s for 10,000 users, see [Performance](#performance)). Two fast paths
+> are detected without a dependency: spatie/laravel-permission's `permission()` scope (a permission missing in Spatie,
+> or defined for another guard, means nobody) and elgibor-solution/laravel-authentication's `HasCustomRole`
+> (`role.permissions`; any failure falls back to the scan). The fast paths only find users holding the permission
+> row: super-admins granted through `Gate::before` are not found. Otherwise register
+> `ApprovalFlow::resolvePermissionHoldersUsing()`.
 
 ```php
 use ESolution\ApprovalFlow\ApprovalFlow;
@@ -842,10 +845,11 @@ Resolvers that need the request implement `Contracts\ContextAwareApproverResolve
 `tenantId`, `requesterType`, `requesterId`, `approvableType`, `approvableId`, `step` and `subject()` (the model, loaded
 once). 2.0 `ApproverResolver` implementations keep working unchanged.
 
-Whatever the resolver (2.0 ones and the superior callback included), a request of tenant T only gets tasks for
-`user` approvers that exist in the default guard's user provider and whose `TenantResolver::forUser()` is T. Unknown
-users, other tenants, users whose tenant cannot be resolved and non-user refs are dropped; if nobody is left the request
-emits `approval.needs_attention`. System-level requests (tenant null) are not filtered. When a context-aware resolver returns nobody,
+Whatever the resolver, approvers positively in another tenant are dropped for a request of tenant T: an existing
+user (default guard's user provider) whose `TenantResolver::forUser()` is set and differs from T, and whom
+`TenantResolver::allows($user, T)` does not let in. Non-user refs, unknown users and users whose tenant cannot be
+resolved are kept as in 2.0 (acting still goes through the tenant boundary). If nobody is left the request emits
+`approval.needs_attention`. System-level requests (tenant null) are not filtered. When a context-aware resolver returns nobody,
 the request emits `approval.needs_attention` (or goes to `fallback_approver`) instead of waiting silently.
 
 ### Custom Approver Resolver
@@ -918,7 +922,7 @@ dropped) or a seeder.
 | `allow_return` | both | Approvers may `return` the request for revision |
 | `reason_required_on_reject` / `reason_required_on_return` | both | 422 (`errors.reason`) without a non-blank reason |
 | `resubmit_to` | both | `returned_step` (default, config `resubmit.restart_at`) or `first_step` |
-| `max_resubmits` | both | Resubmit limit per record (default config `resubmit.max` = 5). The admin API refuses `0` together with `allow_return` |
+| `max_resubmits` | both | Resubmit limit per approval cycle of the record (default config `resubmit.max` = 5). The admin API refuses `0` together with `allow_return` |
 
 Action bodies: `reason` (alias of `comment`) and `checklist` as an object keyed by item key:
 `{"ktp": {"valid": false, "note": "blurred"}, "selfie": {"valid": true}}`. Unknown keys, non-boolean `valid` and
@@ -932,8 +936,9 @@ step's other tasks and writes config `returned_status` (default `returned`) to t
 returned, a new `submit` for the record is refused (409 `APPROVAL_RETURNED`); the requester calls
 `POST /{instanceId}/resubmit`, which restarts at the returned step (or the first step) with new tasks and sets the
 status back to `pending_approval`. The requester can still `cancel` a returned request. The limit counts the record's
-resubmits across all its requests plus requests cancelled while returned, and a record whose last request was
-cancelled while returned cannot be submitted again once it is at the limit.
+resubmits in its current approval cycle (its requests since the last approved or rejected one) plus requests
+cancelled while returned, and a record whose last request was cancelled while returned cannot be submitted again
+once it is at the limit. A record approved and later edited starts a new budget.
 
 Error codes (envelope: `code`; legacy: `{"error": CODE, "message"}`): `APPROVAL_RETURN_NOT_ALLOWED` (422),
 `APPROVAL_RESUBMIT_LIMIT` (422), `APPROVAL_NOT_RETURNED` (409), `APPROVAL_RETURNED` (409),
@@ -948,7 +953,7 @@ timeline answer 404 for another tenant's request.
 `Approval.Requests.View`, `read_access_admin_types`, or anyone of the tenant when `read_access_level` is `tenant`
 (then every user of the tenant sees every record's approvers, reasons and checklist notes; keep `actor` when those
 are sensitive).
-Seven queries whatever the number of steps or actions. `allowed_actions` and `task_id` tell a UI which buttons to show
+Eight queries whatever the number of steps or actions. `allowed_actions` and `task_id` tell a UI which buttons to show
 and which task to send:
 
 ```json
@@ -1457,7 +1462,7 @@ resolver finding 20 holders among N users of one tenant.
 | 10,000 | 1,200 ms / 1,056 ms | 31 ms / 2 ms |
 
 The scan's Gate here is in-memory; with a Gate that queries per user (laravel-authentication without the fast path)
-it is slower still, and it runs inside the action's transaction. The timeline is 7 queries regardless of size
+it is slower still, and it runs inside the action's transaction. The timeline is 8 queries regardless of size
 (`test_timeline_query_count_does_not_grow_with_steps_or_actions`).
 
 ---

@@ -376,15 +376,30 @@ class WorkflowEngine
     }
 
     /**
-     * Resubmits used by the record across all its requests: resubmits, plus requests cancelled while
-     * returned (so cancel + submit again cannot reset the limit). From the append-only log, by the
-     * (approvable_type, approvable_id) index.
+     * Resubmits used in the record's current approval cycle: the request and the requests cancelled
+     * while returned before it, back to the record's last approved or rejected request. Counts resubmits
+     * plus cancels while returned (so cancel + submit again cannot reset the limit), from the
+     * append-only log.
      */
     public static function resubmitCount(ApprovalInstance $instance): int
     {
-        return ApprovalLog::where('approvable_type', $instance->approvable_type)
+        $chain = [];
+        $instances = ApprovalInstance::where('approvable_type', $instance->approvable_type)
             ->where('approvable_id', $instance->approvable_id)
             ->where(fn ($q) => $instance->tenant_id === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $instance->tenant_id))
+            ->orderBy('created_at')->orderBy('id')
+            ->get(['id', 'state']);
+        foreach ($instances as $row) {
+            $chain[] = $row->id;
+            if ($row->id === $instance->id) {
+                break;
+            }
+            if (in_array($row->state, ['approved', 'rejected'], true)) {
+                $chain = [];
+            }
+        }
+
+        return ApprovalLog::whereIn('instance_id', $chain)
             ->where(fn ($q) => $q->where('action', 'resubmitted')->orWhere(fn ($q) => $q->where('action', 'cancelled')->where('status_from', 'returned')))
             ->count();
     }
@@ -548,7 +563,7 @@ class WorkflowEngine
             ? $resolver->resolveWithContext($step->resolver_params ?? [], ApprovalContext::for($instance, $step, $tenantId))
             : $resolver->resolve($step->resolver_params ?? [], $tenantId);
 
-        // Only users of the request's tenant (TenantResolver::forUser()), whatever the resolver returned;
+        // Drop approvers positively in another tenant, whatever the resolver returned (see ApproverTenancy);
         // the requester never gets a task on their own request (unless allow_self_approval)
         $inTenant = ApproverTenancy::filter($approvers, $instance->tenant_id);
         $eligible = array_values(array_filter(

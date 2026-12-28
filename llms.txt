@@ -7,7 +7,7 @@
 - Migrations are auto-loaded; publish tags: approval-flow-config, approval-flow-migrations.
 - Events are classes in ESolution\ApprovalFlow\Events (ApprovalSubmitted, ApprovalStepAdvanced, ApprovalCompleted, ApprovalNeedsAttention; 2.1: ApprovalRejected, ApprovalReturned, ApprovalResubmitted with step/actor/reason/checklist/requester) dispatched by `php artisan approval:process-outbox`, or in-process after commit with `events.sync`.
 - 2.1 registration workflows (opt-in per workflow/step `options`): review checklist, required reject/return reasons, return for revision + resubmit (limit), per-step 3-segment permission, `permission` and `requester_superior` approver resolvers (`ApprovalFlow::resolveSuperiorUsing()`), timeline `GET /api/approval/subjects/{type}/{id}` with `allowed_actions`, `Testing\ApprovalFake`.
-- 2.1 for every workflow: approvers from any resolver are kept only if they are users whose TenantResolver::forUser() is the request's tenant (else approval.needs_attention); stale/concurrent actions answer 409 APPROVAL_TASK_NOT_ACTIONABLE / APPROVAL_CONFLICT. Large tenants: register ApprovalFlow::resolvePermissionHoldersUsing() unless Spatie or laravel-authentication tables are used.
+- 2.1 for every workflow: approvers from any resolver that are users positively in another tenant (forUser() set and different, allows() false) are dropped (nobody left → approval.needs_attention); the superior callback keeps only users whose forUser() is the tenant; stale/concurrent actions answer 409 APPROVAL_TASK_NOT_ACTIONABLE / APPROVAL_CONFLICT. Large tenants: register ApprovalFlow::resolvePermissionHoldersUsing() unless Spatie or laravel-authentication tables are used.
 - `php artisan approval:install` publishes the config and prints next steps.
 
 ## Docs
