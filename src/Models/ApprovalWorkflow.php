@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $rejection_target
  * @property string|null $rejection_step_id
  * @property string $tenant_key
+ * @property array<string, mixed>|null $options 2.1 workflow defaults for step options (see ApprovalWorkflowStep::option())
  * @property \Carbon\Carbon|null $created_at
  * @property \Carbon\Carbon|null $updated_at
  */
@@ -33,7 +34,19 @@ class ApprovalWorkflow extends Model
 
     protected $casts = [
         'version' => 'integer',
+        'options' => 'array',
     ];
+
+    /** `options` is left out while unset, so 2.0 response bodies stay byte-identical. */
+    public function toArray(): array
+    {
+        $array = parent::toArray();
+        if (array_key_exists('options', $array) && $array['options'] === null) {
+            unset($array['options']);
+        }
+
+        return $array;
+    }
 
     public function getTable(): string
     {
