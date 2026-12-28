@@ -624,6 +624,219 @@ class RegistrationWorkflowTest extends TestCase
         $this->assertSame('approved', $instance->fresh()->state);
     }
 
+    // ── review fixes: tenant filter (B1, S5) ─────────────────
+
+    public function test_permission_resolver_never_assigns_users_whose_tenant_cannot_be_resolved(): void
+    {
+        // rb_users has no tenant_id column: TenantResolver::forUser() is null for everyone, so nobody qualifies.
+        config(['auth.providers.users.model' => NoTenantUser::class]);
+        NoTenantUser::forceCreate(['id' => 1]);
+        NoTenantUser::forceCreate(['id' => 2]);
+        self::$grants['1'] = self::$grants['2'] = ['DataSales.Salesmen.ApproveHrd'];
+        $this->workflow([['permission', [], ['permission' => 'DataSales.Salesmen.ApproveHrd']]]);
+        [, $instance] = $this->submit();
+
+        $this->assertSame(0, ApprovalTask::where('instance_id', $instance->id)->count());
+        $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
+    }
+
+    public function test_permission_resolver_uses_the_tenant_resolvers_user_attribute(): void
+    {
+        config(['auth.providers.users.model' => NoTenantUser::class, 'elgibor.tenancy.user_attribute' => 'organization_id']);
+        NoTenantUser::forceCreate(['id' => 1, 'organization_id' => 't1']);
+        NoTenantUser::forceCreate(['id' => 2, 'organization_id' => 't2']);
+        self::$grants['1'] = self::$grants['2'] = ['DataSales.Salesmen.ApproveHrd'];
+        $this->workflow([['permission', [], ['permission' => 'DataSales.Salesmen.ApproveHrd']]]);
+        $doc = RegDoc::create(['id' => Str::uuid()->toString(), 'tenant_id' => 't1', 'status_txt' => 'draft']);
+        $instance = app(\ESolution\ApprovalFlow\Services\WorkflowEngine::class)->submit('salesmen', RegDoc::class, $doc->id, null, null, [], 't1');
+
+        $this->assertSame(['1'], ApprovalTask::where('instance_id', $instance->id)->pluck('assignee_id')->all());
+    }
+
+    public function test_any_resolver_returning_another_tenants_user_is_filtered_out(): void
+    {
+        ApprovalFlow::resolveSuperiorUsing(fn () => ['other', 'boss']);
+        $this->workflow([['requester_superior', []], ['users', ['users' => ['other']]]]);
+        [, $instance] = $this->submit();
+        $this->assertSame(['boss'], ApprovalTask::where('instance_id', $instance->id)->pluck('assignee_id')->all());
+
+        ApprovalFlow::resolveSuperiorUsing(fn () => 'other');
+        ApprovalWorkflow::query()->update(['status' => 'retired']);
+        $this->workflow([['requester_superior', []]]);
+        [, $second] = $this->submit();
+        $this->assertSame(0, ApprovalTask::where('instance_id', $second->id)->count());
+        $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
+    }
+
+    public function test_a_2_0_resolver_naming_unknown_or_foreign_users_leaves_the_request_for_attention(): void
+    {
+        $this->workflow([['users', ['users' => ['ghost', 'other']]]]);
+        [, $instance] = $this->submit();
+
+        $this->assertSame(0, ApprovalTask::where('instance_id', $instance->id)->count());
+        $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
+    }
+
+    // ── permission resolver fast paths (S4) ──────────────────
+
+    public function test_permission_resolver_uses_the_role_permission_tables_when_present(): void
+    {
+        config(['auth.providers.users.model' => RbacUser::class]);
+        $role = DB::table('rbac_roles')->insertGetId([]);
+        $perm = DB::table('rbac_permissions')->insertGetId(['name' => 'DataSales.Salesmen.ApproveHrd']);
+        DB::table('rbac_role_permissions')->insert(['roles_id' => $role, 'permissions_id' => $perm]);
+        RbacUser::forceCreate(['id' => 'h1', 'tenant_id' => 't1', 'roles_id' => $role]);
+        RbacUser::forceCreate(['id' => 'h2', 'tenant_id' => 't2', 'roles_id' => $role]);
+        RbacUser::forceCreate(['id' => 'n1', 'tenant_id' => 't1', 'roles_id' => null]);
+        self::$grants['h1'] = self::$grants['h2'] = ['DataSales.Salesmen.ApproveHrd'];
+
+        $count = function (int $extraUsers): array {
+            for ($i = 0; $i < $extraUsers; $i++) {
+                RbacUser::forceCreate(['id' => 'x'.Str::random(8), 'tenant_id' => 't1']);
+            }
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $refs = (new PermissionApproverResolver)->resolve(['permission' => 'DataSales.Salesmen.ApproveHrd'], 't1');
+            $queries = count(DB::getQueryLog());
+            DB::disableQueryLog();
+
+            return [$refs, $queries];
+        };
+        [$refs, $few] = $count(0);
+        [, $many] = $count(40);
+
+        $this->assertSame([['type' => 'user', 'id' => 'h1']], $refs);
+        $this->assertSame($few, $many, 'query count independent of the number of users');
+    }
+
+    public function test_permission_resolver_uses_a_spatie_style_permission_scope(): void
+    {
+        config(['auth.providers.users.model' => ScopedPermissionUser::class]);
+        foreach (['s1' => 't1', 's2' => 't1', 's3' => 't2'] as $id => $tenant) {
+            ScopedPermissionUser::forceCreate(['id' => $id, 'tenant_id' => $tenant]);
+        }
+        DB::table('rbac_user_grants')->insert([['user_id' => 's1', 'permission' => 'X.Y.Z'], ['user_id' => 's3', 'permission' => 'X.Y.Z']]);
+        self::$grants['s1'] = self::$grants['s3'] = ['X.Y.Z'];
+        self::$grants['s2'] = ['X.Y.Z']; // Gate says yes but the scope does not list s2: the scope is the source
+
+        $this->assertSame([['type' => 'user', 'id' => 's1']], (new PermissionApproverResolver)->resolve(['permission' => 'X.Y.Z'], 't1'));
+    }
+
+    // ── resubmit limit across instances (S1) ─────────────────
+
+    public function test_cancel_and_submit_again_does_not_reset_the_resubmit_limit(): void
+    {
+        $this->registrationWorkflow([], ['max_resubmits' => 2]);
+        $this->grantHrd();
+        [$doc, $instance] = $this->submit();
+        $this->act('hrd', 'return', $instance, ['reason' => 'x'])->assertOk();
+        $this->as('req')->postJson("/api/approval/{$instance->id}/cancel")->assertOk(); // counts as one
+
+        $response = $this->as('req')->postJson('/api/approval/submit', ['module' => 'salesmen', 'approvable_type' => 'regdoc', 'approvable_id' => $doc->id])->assertCreated();
+        $second = ApprovalInstance::findOrFail($response->json('data.id'));
+        $this->act('hrd', 'return', $second, ['reason' => 'x'])->assertOk();
+        $this->act('req', 'resubmit', $second)->assertOk(); // two
+        $this->act('hrd', 'return', $second, ['reason' => 'x'])->assertOk();
+        $this->act('req', 'resubmit', $second)->assertStatus(422)->assertJsonPath('error', 'APPROVAL_RESUBMIT_LIMIT');
+
+        $this->as('req')->postJson("/api/approval/{$second->id}/cancel")->assertOk();
+        $this->as('req')->postJson('/api/approval/submit', ['module' => 'salesmen', 'approvable_type' => 'regdoc', 'approvable_id' => $doc->id])
+            ->assertStatus(422)->assertJsonPath('error', 'APPROVAL_RESUBMIT_LIMIT');
+    }
+
+    // ── conflicts are 409, not 500 (S2) ──────────────────────
+
+    public function test_acting_on_a_task_that_is_no_longer_actionable_is_a_409(): void
+    {
+        $this->registrationWorkflow();
+        $this->grantHrd();
+        [, $instance] = $this->submit();
+        $hrd2Task = $this->task($instance, 'hrd2')->id;
+        $hrdTask = $this->task($instance, 'hrd')->id;
+        $this->act('hrd', 'return', $instance, ['reason' => 'x'])->assertOk();
+
+        $this->act('hrd2', 'approve', $instance, ['task_id' => $hrd2Task, 'checklist' => $this->allValid()])
+            ->assertStatus(409)->assertJsonPath('error', 'APPROVAL_TASK_NOT_ACTIONABLE');
+        $this->act('hrd', 'reject', $instance, ['task_id' => $hrdTask, 'reason' => 'x'])->assertStatus(409);
+        $this->act('hrd', 'return', $instance, ['task_id' => $hrdTask, 'reason' => 'x'])->assertStatus(409);
+
+        $this->as('req')->postJson("/api/approval/{$instance->id}/cancel")->assertOk();
+        $this->as('req')->postJson("/api/approval/{$instance->id}/cancel")->assertStatus(409)->assertJsonPath('error', 'APPROVAL_CONFLICT');
+    }
+
+    public function test_a_concurrent_modification_is_a_409_in_both_envelope_modes(): void
+    {
+        $this->workflow([['users', ['users' => ['hrd']]], ['users', ['users' => ['hrd2']]]]);
+        [, $instance] = $this->submit();
+        $this->app->instance(\ESolution\ApprovalFlow\Services\AuditService::class, new VersionBumpingAuditService);
+        $this->app->forgetInstance(\ESolution\ApprovalFlow\Services\WorkflowEngine::class);
+
+        $this->act('hrd', 'approve', $instance)->assertStatus(409)->assertJsonPath('error', 'APPROVAL_CONFLICT');
+        config(['elgibor.responses.envelope' => true]);
+        $this->act('hrd', 'approve', $instance)->assertStatus(409)->assertJsonPath('code', 'APPROVAL_CONFLICT');
+    }
+
+    // ── unconfigured requester_superior (S3) ─────────────────
+
+    public function test_requester_superior_without_a_callback_flags_the_request_instead_of_failing(): void
+    {
+        \Illuminate\Support\Facades\Exceptions::fake();
+        $this->workflow([['users', ['users' => ['hrd']]], ['requester_superior', []]]);
+        [, $instance] = $this->submit();
+
+        $this->act('hrd', 'approve', $instance)->assertOk();
+        $instance->refresh();
+        $this->assertSame(2, $instance->currentStep->order);
+        $this->assertSame(1, ApprovalOutbox::where('event_type', 'approval.needs_attention')->count());
+        \Illuminate\Support\Facades\Exceptions::assertReported(fn (\RuntimeException $e) => str_contains($e->getMessage(), 'resolveSuperiorUsing'));
+    }
+
+    public function test_admin_refuses_requester_superior_workflows_without_a_callback(): void
+    {
+        self::$grants['req'] = ['Approval.Workflows.Create', 'Approval.Workflows.Publish'];
+        $body = ['slug' => 'sales', 'name' => 'Sales', 'steps' => [['name' => 'Boss', 'resolver_key' => 'requester_superior']]];
+        $this->as('req')->postJson('/api/approval-admin/workflows', $body)->assertStatus(422)->assertJsonValidationErrors('steps.0.resolver_key');
+
+        $draft = $this->workflow([['requester_superior', []]]);
+        $draft->update(['status' => 'draft']);
+        $this->as('req')->postJson("/api/approval-admin/workflows/{$draft->id}/publish")->assertStatus(422);
+
+        ApprovalFlow::resolveSuperiorUsing(fn () => 'boss');
+        $this->as('req')->postJson("/api/approval-admin/workflows/{$draft->id}/publish")->assertOk();
+        $this->as('req')->postJson('/api/approval-admin/workflows', $body)->assertCreated();
+    }
+
+    // ── nits ─────────────────────────────────────────────────
+
+    public function test_checklist_valid_accepts_form_style_booleans(): void
+    {
+        $this->registrationWorkflow();
+        $this->grantHrd();
+        [, $instance] = $this->submit();
+
+        $this->act('hrd', 'approve', $instance, ['checklist' => ['ktp' => ['valid' => '1'], 'selfie' => ['valid' => 1]]])->assertOk();
+        $this->assertSame(['ktp' => ['valid' => true], 'selfie' => ['valid' => true]], ApprovalLog::where('instance_id', $instance->id)->where('action', 'approved')->firstOrFail()->metadata['checklist'] + []);
+    }
+
+    public function test_timeline_shows_the_latest_instance_after_a_same_second_resubmission(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->workflow([['users', ['users' => ['hrd']]]]);
+        [$doc, $first] = $this->submit();
+        $this->act('hrd', 'reject', $first)->assertOk();
+        $second = $this->as('req')->postJson('/api/approval/submit', ['module' => 'salesmen', 'approvable_type' => 'regdoc', 'approvable_id' => $doc->id])->assertCreated()->json('data.id');
+
+        $this->as('req')->getJson("/api/approval/subjects/regdoc/{$doc->id}")->assertOk()->assertJsonPath('data.instance.id', $second);
+    }
+
+    public function test_admin_refuses_allow_return_with_zero_resubmits(): void
+    {
+        self::$grants['req'] = ['Approval.Workflows.Create'];
+        $this->as('req')->postJson('/api/approval-admin/workflows', ['slug' => 's', 'name' => 'S', 'options' => ['max_resubmits' => 0],
+            'steps' => [['name' => 'HRD', 'resolver_key' => 'users', 'options' => ['allow_return' => true]]]])
+            ->assertStatus(422)->assertJsonValidationErrors('steps.0.options.allow_return');
+    }
+
     // ── admin ────────────────────────────────────────────────
 
     public function test_admin_can_create_a_workflow_with_options_and_rejects_bad_ones(): void
@@ -686,3 +899,87 @@ class ContextProbeResolver implements ContextAwareApproverResolver
         return array_map(fn ($u) => ['type' => 'user', 'id' => $u], $params['users'] ?? []);
     }
 }
+
+class NoTenantUser extends User
+{
+    protected $table = 'rb_users';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+}
+
+class RbacRole extends Model
+{
+    protected $table = 'rbac_roles';
+
+    public $timestamps = false;
+
+    public function permissions(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(RbacPermission::class, 'rbac_role_permissions', 'roles_id', 'permissions_id');
+    }
+}
+
+class RbacPermission extends Model
+{
+    protected $table = 'rbac_permissions';
+
+    public $timestamps = false;
+}
+
+/** laravel-authentication shape: role() -> permissions(), hasPermissionTo(). */
+class RbacUser extends User
+{
+    protected $table = 'rbac_users';
+
+    protected $guarded = [];
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    public $timestamps = false;
+
+    public function role(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(RbacRole::class, 'roles_id');
+    }
+
+    public function hasPermissionTo(string $permission): bool
+    {
+        return (bool) $this->role?->permissions->contains('name', $permission);
+    }
+}
+
+/** spatie/laravel-permission shape: a permission() query scope. */
+class ScopedPermissionUser extends User
+{
+    protected $table = 'rbac_users';
+
+    protected $guarded = [];
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    public $timestamps = false;
+
+    public function scopePermission($query, $permissions)
+    {
+        return $query->whereIn('id', DB::table('rbac_user_grants')->whereIn('permission', (array) $permissions)->select('user_id'));
+    }
+}
+
+/** Bumps the instance version right after the audit write, like a concurrent writer would. */
+class VersionBumpingAuditService extends \ESolution\ApprovalFlow\Services\AuditService
+{
+    public function log(ApprovalInstance $instance, string $action, string $statusFrom, string $statusTo, ?string $taskId = null, ?string $comment = null, array $metadata = []): ApprovalLog
+    {
+        $log = parent::log($instance, $action, $statusFrom, $statusTo, $taskId, $comment, $metadata);
+        ApprovalInstance::whereKey($instance->id)->increment('version');
+
+        return $log;
+    }
+}
+
