@@ -1,5 +1,32 @@
 # Upgrade guide
 
+## From 2.0 to 2.1
+
+No breaking changes. Run `php artisan migrate` (migration `000017` adds nullable `options` JSON columns to
+`approval_workflows` / `approval_workflow_steps` and allows the state `returned` on instances and tasks; on SQLite it
+rewrites the `state` CHECK constraint in place).
+
+If you published `config/approval-flow.php`, copy only what you use:
+
+```diff
+ 'approver_resolvers' => [
+     'role' => RoleBasedApproverResolver::class,
++    'permission' => \ESolution\ApprovalFlow\Drivers\PermissionApproverResolver::class,
++    'requester_superior' => \ESolution\ApprovalFlow\Drivers\RequesterSuperiorApproverResolver::class,
+ ],
+ 'permissions' => [
+     ...
++    'requests_view' => 'Approval.Requests.View',
+ ],
++'events' => ['sync' => false],
++'returned_status' => 'returned',
++'resubmit' => ['max' => 5, 'restart_at' => 'returned_step'],
+```
+
+Behaviour you may notice without opting in: rejections now also write an `approval.rejected` outbox row
+(delivered as a no-op without listeners); listeners that iterate `ApprovalEvent::TYPES` still get the 2.0 four
+(`ApprovalEvent::allTypes()` includes the new ones).
+
 ## From 1.x to 2.0
 
 Requires elgibor-solution/laravel-support ^1.1, PHP ^8.3, Laravel 12 or 13.

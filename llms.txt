@@ -5,7 +5,8 @@
 - Tenant comes from laravel-support's TenantResolver (user attribute; X-Tenant only when the Gate/user check allows it, else 403); jobs run inside the row's tenant.
 - Responses: legacy 1.x bodies by default; `ELGIBOR_RESPONSE_ENVELOPE=true` switches to `{status, message, data, errors}`.
 - Migrations are auto-loaded; publish tags: approval-flow-config, approval-flow-migrations.
-- Events are classes in ESolution\ApprovalFlow\Events (ApprovalSubmitted, ApprovalStepAdvanced, ApprovalCompleted, ApprovalNeedsAttention) dispatched by `php artisan approval:process-outbox`.
+- Events are classes in ESolution\ApprovalFlow\Events (ApprovalSubmitted, ApprovalStepAdvanced, ApprovalCompleted, ApprovalNeedsAttention; 2.1: ApprovalRejected, ApprovalReturned, ApprovalResubmitted with step/actor/reason/checklist/requester) dispatched by `php artisan approval:process-outbox`, or in-process after commit with `events.sync`.
+- 2.1 registration workflows (opt-in per workflow/step `options`): review checklist, required reject/return reasons, return for revision + resubmit (limit), per-step 3-segment permission, `permission` and `requester_superior` approver resolvers (`ApprovalFlow::resolveSuperiorUsing()`), timeline `GET /api/approval/subjects/{type}/{id}` with `allowed_actions`, `Testing\ApprovalFake`.
 - `php artisan approval:install` publishes the config and prints next steps.
 
 ## Docs

@@ -21,12 +21,16 @@ php artisan migrate
 - `Services\WorkflowEngine` (singleton), main entry point:
   - `checkApprovalRequired(string $module, string $action, array $data = [], array $detailData = [], ?string $tenantId = null): array` → `['required' => bool, 'mode' => ..., 'rule_id'?, 'workflow_id'?]`
   - `submit(string $module, string $approvableType, string $approvableId, ?string $workflowId = null, ?string $ruleId = null, array $metadata = [], ?string $tenantId = null): ApprovalInstance`
-  - `approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask`, `reject(...)` (same signature)
+  - `approve(string $taskId, ?string $comment = null, ?string $idempotencyKey = null, ?string $tenantId = null, array $checklist = []): ApprovalTask`, `reject(...)` (same signature)
+  - 2.1: `returnForRevision(string $taskId, ?string $reason = null, array $checklist = [], ?string $idempotencyKey = null, ?string $tenantId = null): ApprovalTask`, `resubmit(string $instanceId, ?string $comment = null, ?string $tenantId = null): ApprovalInstance`, static `maxResubmits(ApprovalWorkflowStep): int`, static `resubmitCount(string $instanceId): int`
   - `cancel(string $instanceId, ?string $comment = null)`, `getStatus(string $instanceId): array`, `getPendingTasks(string $actorType, string $actorId, ?string $tenantId = null): Collection`
+- `Services\TimelineService::forSubject(string $type, string $id): array` (2.1 timeline, see route below).
+- 2.1 `ESolution\ApprovalFlow\ApprovalFlow` (static hooks): `resolveSuperiorUsing(?Closure fn (string $requesterId, ?Model $subject, ApprovalContext $ctx))`, `resolvePermissionHoldersUsing(?Closure fn (string $permission, ?string $tenantId))`, `resolveActorNamesUsing(?Closure fn (array $userIds): array)`, `flush()`, `toApprovers(mixed)`, const `PERMISSION_PATTERN`. `ApprovalContext` (readonly `instanceId, tenantId, requesterType, requesterId, approvableType, approvableId, step`; `subject()`).
+- 2.1 step helpers on `Models\ApprovalWorkflowStep`: `option($name, $default)` (step → workflow → default), `key()`, `permission()`, `checklist()`.
 - Other services: `DelegationService`, `InstantApprovalService`, `SlaService`, `AuditService` (hash chain), `AuthorizationService`, `OutboxProcessor`, `MetricsService`, `RetentionService`, `ConfigResolver`, `RuleEngine`.
 - Trait `Traits\HasApprovalFlow` for approvable models: `approvalInstances()`, `pendingApproval()`, `hasPendingApproval()`, `latestApproval()`.
-- Contracts (bind via config): `IdentityResolver` (actor type/id + tenant), `ApprovableStateDriver` (get/set host model status), `ApproverResolver` (`resolve(array $params, ?string $tenantId)`), `AuthVerifier` (instant-approval challenge), `AuditAnchor`, `SlaAction`, `ProvidesApprovalData` (model supplies rule data), `RuleEvaluator`.
-- Default drivers: `AuthIdentityResolver` (actor = auth user, tenant = laravel-support `TenantResolver::current()`), `EloquentStateDriver`, `RoleBasedApproverResolver` (key `role`), `PasswordReauthVerifier`, `NullAuditAnchor`, `NullIdentityResolver` (rejects all).
+- Contracts (bind via config): `IdentityResolver` (actor type/id + tenant), `ApprovableStateDriver` (get/set host model status), `ApproverResolver` (`resolve(array $params, ?string $tenantId)`), 2.1 `ContextAwareApproverResolver extends ApproverResolver` (`resolveWithContext(array $params, ApprovalContext $context)`; empty result → needs_attention), `AuthVerifier` (instant-approval challenge), `AuditAnchor`, `SlaAction`, `ProvidesApprovalData` (model supplies rule data), `RuleEvaluator`.
+- Default drivers: `AuthIdentityResolver` (actor = auth user, tenant = laravel-support `TenantResolver::current()`), `EloquentStateDriver`, `RoleBasedApproverResolver` (key `role`), 2.1 `PermissionApproverResolver` (key `permission`: tenant users passing `Gate::forUser()->allows(params.permission ?? step permission)`, or the app hook), `RequesterSuperiorApproverResolver` (key `requester_superior`), `PasswordReauthVerifier`, `NullAuditAnchor`, `NullIdentityResolver` (rejects all).
 
 ### Routes (`routes.enabled`, default true)
 
@@ -48,6 +52,9 @@ envelopes itself on package routes only; `EnsureAuthenticated` / `RequireTenant`
 | GET | /api/approval/pending | — | Caller's pending tasks |
 | POST | /api/approval/{instanceId}/approve | — (assigned approver) | Approve task |
 | POST | /api/approval/{instanceId}/reject | — (assigned approver) | Reject task |
+| POST | /api/approval/{instanceId}/return | — (assigned approver + step `permission`) | 2.1 return for revision (step `allow_return`); cross-tenant 404 |
+| POST | /api/approval/{instanceId}/resubmit | — (requester) | 2.1 resubmit a returned request; cross-tenant 404 |
+| GET | /api/approval/subjects/{type}/{id} | — (requester, approvers, `Approval.Requests.View`) | 2.1 timeline of a record (`type` = approvable alias); 404 unknown type / other tenant / no request |
 | GET | /api/approval/{instanceId}/status | — (`read_access_level`) | Instance + tasks |
 | GET | /api/approval/{instanceId}/history | — (`read_access_level`) | Audit trail + chain check |
 | POST | /api/approval/{instanceId}/cancel | — (service auth) | Cancel pending instance |
@@ -80,6 +87,21 @@ the previous/specified step.
 
 Abilities come from `config('approval-flow.permissions.*')`; setting `permissions.requests_create` to null drops the guard on submit.
 
+2.1 (all opt-in through workflow/step JSON `options`; none set = 2.0 behaviour): step options `key`, `label`,
+`permission` (3-segment, checked with `Gate::allows` on approve/reject/return and instant approval, in addition to the
+task assignment), `checklist` (`[{key,label,required}]` or plain keys = required); step-or-workflow options
+`allow_return`, `reason_required_on_reject`, `reason_required_on_return`, `resubmit_to` (`returned_step`|`first_step`),
+`max_resubmits`. Bodies: `reason` (alias of `comment`), `checklist` `{key: {valid: bool, note?: string}}` (approve
+needs every required item valid; unknown key / bad value → 422 `errors["checklist.<key>"]`); stored in task
+`metadata.checklist`, the log entry `metadata.checklist` and the event. Missing reason → 422 `errors.reason`
+(ValidationException). Return → instance `state` `returned` (current step kept), status column = `returned_status`;
+`submit` on a returned record → 409 `APPROVAL_RETURNED`; resubmit (requester) → `pending` + new tasks at
+`resubmit_to`; `APPROVAL_RESUBMIT_LIMIT` 422, `APPROVAL_NOT_RETURNED` 409, `APPROVAL_RETURN_NOT_ALLOWED` 422
+(`Exceptions\ApprovalActionException`, laravel-support `ApiException`). Cancel accepts returned instances.
+Timeline body (`data`): `subject{type,id}`, `instance{id,state,current_step_id,resubmit_count,max_resubmits,submitted_by{type,id,name},created_at,updated_at}`,
+`current_step{id,key,order,name}|null`, `steps[{id,key,order,name,approval_type,status(waiting|current|approved|rejected|returned),permission,allow_return,reason_required{reject,return},checklist[],approvers[{type,id,name,state,acted_at}]}]`,
+`actions[{seq,action,step_id,step_key,task_id,actor{type,id,name},reason,checklist,created_at}]`, `allowed_actions` ⊆ approve/reject/return/resubmit/cancel, `task_id`. Six queries, constant.
+
 ## Config (`config/approval-flow.php`)
 
 - `default_mode` — `none` / `regular` / `instant` when no DB setting with key `approval_flow` exists.
@@ -89,7 +111,8 @@ Abilities come from `config('approval-flow.permissions.*')`; setting `permission
 - `read_access_level` (`actor` default / `tenant`), `read_access_admin_types`.
 - `allow_self_approval` (false), `fallback_approver` (null).
 - `approvable_types` — alias => class or `['model', 'tenant_column', 'tenant_scoped']`.
-- `permissions` — ability names (below).
+- `permissions` — ability names (below); 2.1 adds `requests_view`.
+- 2.1: `returned_status` (`returned`), `resubmit.max` (5), `resubmit.restart_at` (`returned_step`), `events.sync` (false: in-process dispatch after commit; row written claimed with a lease, delivered after listeners, retried by the worker if one throws).
 - `challenge_ttl_seconds`, `challenge_max_attempts` — instant-approval challenge.
 - `approver_resolvers`, `sla_actions`, `sla_action_schemas` — keyed allow-lists.
 - `outbox` (`enabled`, `max_attempts`, `retry_delay_seconds`, `lease_seconds`), `metrics`, `retention` (`logs_days`, `instances_days`).
@@ -100,7 +123,7 @@ Abilities come from `config('approval-flow.permissions.*')`; setting `permission
 
 ## Permissions
 
-`Approval.Requests.Create`, `Approval.Settings.View`, `Approval.Settings.Edit`, `Approval.Workflows.View`, `Approval.Workflows.Create`, `Approval.Workflows.Publish`, `Approval.Rules.View`, `Approval.Rules.Create`, `Approval.Rules.Activate`, `Approval.Metrics.View`, `Approval.AuditLogs.View`, `Approval.Requests.InstantApprove`.
+`Approval.Requests.Create`, `Approval.Settings.View`, `Approval.Settings.Edit`, `Approval.Workflows.View`, `Approval.Workflows.Create`, `Approval.Workflows.Publish`, `Approval.Rules.View`, `Approval.Rules.Create`, `Approval.Rules.Activate`, `Approval.Metrics.View`, `Approval.AuditLogs.View`, `Approval.Requests.InstantApprove`, `Approval.Requests.View` (2.1).
 
 Checked via route `can:` middleware, plus `Gate::allows` for `instant_approve` in `AuthorizationService`. laravel-auth v2 resolves them via `Gate::before`; otherwise define Gates.
 
@@ -113,14 +136,17 @@ State changes write rows to the `approval_outbox` table inside the same transact
 | `ApprovalSubmitted` | `approval.submitted` | Instance created |
 | `ApprovalStepAdvanced` | `approval.step_advanced` | Instance moved to next step |
 | `ApprovalCompleted` | `approval.completed` | All steps approved (incl. instant approval) |
-| `ApprovalNeedsAttention` | `approval.needs_attention` | Step has no eligible approver (requester is the only one, no `fallback_approver`) |
+| `ApprovalNeedsAttention` | `approval.needs_attention` | Step has no eligible approver (requester is the only one, no `fallback_approver`), or a context-aware resolver returned nobody |
+| `ApprovalRejected` | `approval.rejected` | 2.1: a step was rejected (state `rejected`, or `pending` when routed back) |
+| `ApprovalReturned` | `approval.returned` | 2.1: returned for revision (state `returned`) |
+| `ApprovalResubmitted` | `approval.resubmitted` | 2.1: resubmitted (state `pending`) |
 
 All extend abstract `ApprovalEvent` (`Dispatchable`; `public readonly string $instanceId, $approvableType, $approvableId, $state, ?string $currentStepId, ?string $tenantId`; `static fromOutbox(string $type, array $payload, ?string $tenantId = null): static`, `InvalidArgumentException` on unknown type or malformed payload → row failed without retry; `ApprovalEvent::TYPES` maps type → class). Listen per class (Laravel does not match parent classes). Queued listeners: `TenantResolver::runAs($event->tenantId, ...)` (the tenant is never read from the auth guard outside HTTP).
-Row payload: `instance_id`, `approvable_type`, `approvable_id`, `state`, `current_step_id`. Disabled entirely when `outbox.enabled` is false. No webhooks/callbacks.
+Row payload: `instance_id`, `approvable_type`, `approvable_id`, `state`, `current_step_id`; the 2.1 action events add `step_id`, `step_key`, `actor_type`, `actor_id`, `reason`, `checklist`, `requester_type`, `requester_id` (event properties `stepId, stepKey, actorType, actorId, reason, checklist, requesterType, requesterId`, optional trailing constructor args; helpers `instance()`, `subject()`). `ApprovalEvent::TYPES` = the 2.0 four; `ACTION_TYPES` = the 2.1 three; `allTypes()` = both. Disabled entirely when `outbox.enabled` is false. No webhooks/callbacks.
 
 ## Testing in apps
 
-No fake yet. Use Orchestra Testbench / the app's DB with the real migrations, set `approval-flow.enforce_service_auth` false (or `actingAs` a tenant user), and grant abilities with `Gate::before`/`Gate::define`. Assert on `ApprovalInstance`/`ApprovalTask` rows and `ApprovalOutbox` entries, or call `OutboxProcessor`/`approval:process-outbox` under `Event::fake([ApprovalCompleted::class])`. Envelope mode: `config(['elgibor.responses.envelope' => true])`. Force a tenant with `app(TenantResolver::class)->runAs('t1', fn () => ...)`. See `tests/TestCase.php` for a working config baseline.
+`Testing\ApprovalFake::fake()` (throws outside tests): sets `events.sync`, `Event::fake(allTypes())`; `taskFor($subject, $assigneeId)`, `instanceFor($subject)`, `assertSubmitted|StepAdvanced|Completed|Rejected|Returned|Resubmitted|NeedsAttention($subject, ?callable)`, `assertNotDispatched($class, ?$subject)`, `assertNothingDispatched()`, `dispatched($class, ?$subject)`. Otherwise use Orchestra Testbench / the app's DB with the real migrations, set `approval-flow.enforce_service_auth` false (or `actingAs` a tenant user), and grant abilities with `Gate::before`/`Gate::define`. Assert on `ApprovalInstance`/`ApprovalTask` rows and `ApprovalOutbox` entries, or call `OutboxProcessor`/`approval:process-outbox` under `Event::fake([ApprovalCompleted::class])`. Envelope mode: `config(['elgibor.responses.envelope' => true])`. Force a tenant with `app(TenantResolver::class)->runAs('t1', fn () => ...)`. See `tests/TestCase.php` for a working config baseline.
 
 ## Invariants (do not break)
 
@@ -130,7 +156,8 @@ No fake yet. Use Orchestra Testbench / the app's DB with the real migrations, se
 - Fail closed: no identity → 401; no tenant on tenant-required routes → 403.
 - Routing data for submit is loaded server-side from the model; client `data` is never used for routing.
 - `approval_logs` is append-only (`AppendOnlyGuard`); deletes only via `RetentionService`. Hash chain ordered by per-instance `seq`, tail read under instance row lock.
-- State-changing actions run in `DB::transaction` with `lockForUpdate`; approve/reject honour idempotency keys (24h).
+- State-changing actions run in `DB::transaction` with `lockForUpdate`; approve/reject/return honour idempotency keys (24h). The instance row lock is the first statement of the transaction (the task→instance lookup happens before it), so MySQL REPEATABLE READ snapshots start after the lock (`tests/Concurrency`).
+- 2.1 outbox rows of `ACTION_TYPES` take ids outside `Str::uuid()` (forceCreate) so 2.0 deterministic-uuid fixtures keep their ids; 2.0 response bodies must stay byte-identical (`options` is omitted from JSON while null).
 - Rule numeric comparisons use bcmath, never float; ordering operators on non-decimal operands are false (money lint in CI).
 - No self-approval unless `allow_self_approval`.
 - Released migrations are immutable: schema changes need a new, rerun-safe migration. Sentinel values are baked into generated columns.
@@ -139,5 +166,6 @@ No fake yet. Use Orchestra Testbench / the app's DB with the real migrations, se
 
 - `composer test` (PHPUnit; `tests/Unit`, `tests/Feature`, base `tests/TestCase.php` boots laravel-support's provider too), `composer analyse` (PHPStan level 5 + `phpstan-baseline.neon`), `vendor/bin/esol-lint readme README.md`, `vendor/bin/esol-lint money src/Services/RuleEngine.php`, `composer format` (Pint), `composer validate --strict`, `composer audit`.
 - `composer openapi` regenerates `docs/openapi.json` (dedoc/scramble via Testbench, `tools/openapi.php`); `composer openapi:check` fails if it is stale (CI, PHP 8.4/Laravel 13 cell). The script boots laravel-support's provider (its Scramble extension documents the envelope); responses show both shapes (`anyOf`). Rerun after changing routes, controllers, validation rules or models.
+- `tests/Concurrency` (testsuite Concurrency) runs only with `TEST_DB_DRIVER=mysql|pgsql`: worker processes (`tests/Support/approve-worker.php`) race on one step; it migrates fresh instead of a wrapping transaction.
 - CI (`.github/workflows/ci.yml`): PHP 8.3/8.4 × Laravel 12/13 on SQLite (openapi:check, analyse, README + money lint in the 8.4/13 cell), plus a MySQL/PostgreSQL job. Breaking changes also go into `UPGRADE.md`.
 - CHANGELOG.md (Keep a Changelog) entry per change; SemVer, tags without prefix (`1.1.0`). Breaking change → next major.

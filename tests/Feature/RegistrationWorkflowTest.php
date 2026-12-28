@@ -556,7 +556,7 @@ class RegistrationWorkflowTest extends TestCase
         $small = $count(2);
         $large = $count(6);
         $this->assertSame($small, $large, 'timeline queries must not depend on the number of steps/actions');
-        $this->assertLessThanOrEqual(8, $large);
+        $this->assertSame(6, $large, "subject, instance, workflow, steps, tasks, logs");
     }
 
     // ── fake / outbox types ──────────────────────────────────
