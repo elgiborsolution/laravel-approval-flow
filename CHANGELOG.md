@@ -39,6 +39,7 @@ Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the be
 - Timeline `GET /api/approval/subjects/{type}/{id}` (`TimelineService`): steps, approvers, actions, `allowed_actions`
   and the caller's `task_id`; requester, approvers or `Approval.Requests.View` (`permissions.requests_view`);
   other tenant 404; constant query count (8).
+- `ApprovalFlow::superiorResolver()`, `permissionHoldersResolver()`, `actorNamesResolver()` return the registered hooks (or null).
 - `permission` resolver fast paths: spatie/laravel-permission `permission()` scope or laravel-authentication
   `role()->permissions()`, detected without a dependency; Gate scan as the fallback. Benchmark in `tests/Performance`.
 - The resubmit limit counts the record's resubmits in its current approval cycle (since its last approved or rejected

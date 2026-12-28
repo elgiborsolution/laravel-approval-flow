@@ -10,6 +10,7 @@ use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
@@ -19,8 +20,8 @@ use Illuminate\Support\Facades\Gate;
  *
  * Candidates, cheapest first: the app hook (ApprovalFlow::resolvePermissionHoldersUsing()), a
  * spatie/laravel-permission style `permission()` query scope (a missing permission or another guard
- * means nobody), laravel-authentication's HasCustomRole role()->permissions() (any failure falls back
- * to the scan); otherwise every user. Candidates are then checked with TenantResolver::forUser() and
+ * means nobody), laravel-authentication's HasCustomRole role()->permissions() (an undefined table or
+ * column, SQLSTATE 42xxx, falls back to the scan; other errors propagate); otherwise every user. Candidates are then checked with TenantResolver::forUser() and
  * the Gate, so a fast path can narrow but never widen the result: Gate::before super-admins without
  * the permission row are not found by the fast paths.
  */
@@ -71,8 +72,12 @@ class PermissionApproverResolver implements ContextAwareApproverResolver
                 // In a (nested) transaction = savepoint, so a failing query leaves the caller's transaction usable (Postgres).
                 return $model->getConnection()->transaction(fn () => $this->collect($model->newQuery()->whereHas('role.permissions',
                     fn ($q) => $q->where($q->getModel()->qualifyColumn('name'), $permission)), $model, $permission, $tenantId));
-            } catch (\Throwable) {
-                // unexpected role/permission schema: fall back to the scan below
+            } catch (QueryException $e) {
+                // Only an undefined table/column (SQLSTATE class 42) falls back. A deadlock (DeadlockException, or a
+                // 40001 at the top level) rolled back the caller's transaction and its lock: never continue after it.
+                if (! str_starts_with((string) $e->getCode(), '42')) {
+                    throw $e;
+                }
             }
         }
 

@@ -823,7 +823,7 @@ Both are registered in the default `approver_resolvers` (an app that published 2
 > while holding the request's row lock (about 1 s for 10,000 users, see [Performance](#performance)). Two fast paths
 > are detected without a dependency: spatie/laravel-permission's `permission()` scope (a permission missing in Spatie,
 > or defined for another guard, means nobody) and elgibor-solution/laravel-authentication's `HasCustomRole`
-> (`role.permissions`; any failure falls back to the scan). The fast paths only find users holding the permission
+> (`role.permissions`; an undefined table or column, SQLSTATE 42xxx, falls back to the scan; deadlocks and other errors propagate). The fast paths only find users holding the permission
 > row: super-admins granted through `Gate::before` are not found. Otherwise register
 > `ApprovalFlow::resolvePermissionHoldersUsing()`.
 
@@ -838,6 +838,7 @@ ApprovalFlow::resolvePermissionHoldersUsing(fn (string $permission, ?string $ten
     => User::permission($permission)->where('tenant_id', $tenantId)->pluck('id'));
 // Optional: display names in the timeline
 ApprovalFlow::resolveActorNamesUsing(fn (array $userIds) => User::whereKey($userIds)->pluck('name', 'id')->all());
+// Read back (null when not registered): superiorResolver(), permissionHoldersResolver(), actorNamesResolver()
 ```
 
 Resolvers that need the request implement `Contracts\ContextAwareApproverResolver`

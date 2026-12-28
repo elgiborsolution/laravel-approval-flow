@@ -52,6 +52,11 @@ final class ApprovalFlow
         return self::$permissionHolders;
     }
 
+    public static function actorNamesResolver(): ?Closure
+    {
+        return self::$actorNames;
+    }
+
     /**
      * @param  list<string>  $userIds
      * @return array<string, string>

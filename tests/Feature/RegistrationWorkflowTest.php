@@ -29,6 +29,7 @@ use ESolution\ApprovalFlow\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -596,6 +597,16 @@ class RegistrationWorkflowTest extends TestCase
         $fake->assertCompleted($doc);
     }
 
+    public function test_registered_hooks_can_be_read_back(): void
+    {
+        $this->assertNull(ApprovalFlow::actorNamesResolver());
+        $names = fn (array $ids) => array_fill_keys($ids, 'Name');
+        ApprovalFlow::resolveActorNamesUsing($names);
+        $this->assertSame($names, ApprovalFlow::actorNamesResolver());
+        ApprovalFlow::flush();
+        $this->assertNull(ApprovalFlow::actorNamesResolver());
+    }
+
     public function test_action_event_types_build_from_outbox_rows(): void
     {
         $payload = ['instance_id' => 'i', 'approvable_type' => 'a', 'approvable_id' => '1', 'state' => 'returned', 'current_step_id' => 's',
@@ -836,7 +847,7 @@ class RegistrationWorkflowTest extends TestCase
         $this->act('req', 'resubmit', $second)->assertStatus(422)->assertJsonPath('error', 'APPROVAL_RESUBMIT_LIMIT');
     }
 
-    public function test_role_permission_fast_path_needs_laravel_auths_trait_and_falls_back_to_the_scan(): void
+    public function test_role_permission_fast_path_needs_laravel_auths_trait_and_falls_back_on_an_undefined_table(): void
     {
         $role = DB::table('rbac_roles')->insertGetId([]);
         $perm = DB::table('rbac_permissions')->insertGetId(['name' => 'DataSales.Salesmen.ApproveHrd']);
@@ -851,7 +862,10 @@ class RegistrationWorkflowTest extends TestCase
         config(['auth.providers.users.model' => RoleLookalikeUser::class]);
         $this->assertEqualsCanonicalizing(['h1', 'g1'], $resolve(), 'role() without the trait: full scan');
         config(['auth.providers.users.model' => BrokenRoleUser::class]);
-        $this->assertEqualsCanonicalizing(['h1', 'g1'], $resolve(), 'fast path failing: full scan');
+        if (DB::getDriverName() === 'sqlite') { // SQLite reports a missing table as HY000, not SQLSTATE 42: rethrown
+            $this->expectException(QueryException::class);
+        }
+        $this->assertEqualsCanonicalizing(['h1', 'g1'], $resolve(), 'missing table (42S02 / 42P01): full scan');
     }
 
     // ── conflicts are 409, not 500 (S2) ──────────────────────
