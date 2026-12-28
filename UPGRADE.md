@@ -27,6 +27,9 @@ Behaviour you may notice without opting in: rejections now also write an `approv
 (delivered as a no-op without listeners); listeners that iterate `ApprovalEvent::TYPES` still get the 2.0 four
 (`ApprovalEvent::allTypes()` includes the new ones).
 
+If you subclass `Services\WorkflowEngine`: `approve()` / `reject()` gained a trailing `array $checklist = []` and the
+protected `lockForAction()` a trailing `?string $instanceId = null`; add them to your overrides.
+
 ## From 1.x to 2.0
 
 Requires elgibor-solution/laravel-support ^1.1, PHP ^8.3, Laravel 12 or 13.
