@@ -3,11 +3,15 @@
 namespace ESolution\ApprovalFlow\Services;
 
 use Carbon\Carbon;
+use ESolution\ApprovalFlow\ApprovalContext;
 use ESolution\ApprovalFlow\Contracts\ApprovableStateDriver;
+use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
+use ESolution\ApprovalFlow\Exceptions\ApprovalActionException;
 use ESolution\ApprovalFlow\Exceptions\ConcurrentModificationException;
 use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
+use ESolution\ApprovalFlow\Models\ApprovalLog;
 use ESolution\ApprovalFlow\Models\ApprovalOutbox;
 use ESolution\ApprovalFlow\Models\ApprovalRule;
 use ESolution\ApprovalFlow\Models\ApprovalTask;
@@ -17,6 +21,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class WorkflowEngine
 {
@@ -78,6 +83,13 @@ class WorkflowEngine
 
         $firstStep = $workflow->steps()->orderBy('order')->firstOrFail();
 
+        // A request returned for revision continues through resubmit(), never a second instance.
+        if (ApprovalInstance::where('approvable_type', $approvableType)->where('approvable_id', $approvableId)
+            ->where(fn ($q) => $tenantId === null ? $q->whereNull('tenant_id') : $q->where('tenant_id', $tenantId))
+            ->where('state', 'returned')->exists()) {
+            throw ApprovalActionException::returnedUseResubmit();
+        }
+
         return DB::transaction(function () use (
             $tenantId, $approvableType, $approvableId,
             $workflow, $firstStep, $ruleId, $metadata
@@ -120,31 +132,28 @@ class WorkflowEngine
 
     /**
      * Approve a task with optimistic concurrency control.
+     *
+     * @param  array<string, mixed>  $checklist  2.1: {item key: {valid: bool, note?: string}}; every required item of the step must be valid
      */
     public function approve(
         string $taskId,
         ?string $comment = null,
         ?string $idempotencyKey = null,
         ?string $tenantId = null,
+        array $checklist = [],
     ): ApprovalTask {
         // Service-level authorization: verify actor is the assigned approver
         $this->authorizationService->authorizeTaskAction($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId) {
+        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist) {
             [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
             if ($existing) {
                 return $existing;
             }
+            $checklist = $this->validateActionInput($this->stepOf($task), 'approve', $comment, $checklist);
 
             // Update task
-            $task->state = 'approved';
-            $task->acted_at = now();
-            $task->comment = $comment;
-            if ($idempotencyKey) {
-                $task->idempotency_key = $idempotencyKey;
-                $task->idempotency_expires_at = now()->addHours(24);
-            }
-            $task->save();
+            $this->markTask($task, 'approved', $comment, $idempotencyKey, $checklist);
 
             $this->auditService->log(
                 instance: $instance,
@@ -153,6 +162,7 @@ class WorkflowEngine
                 statusTo: 'pending', // May change below
                 taskId: $task->id,
                 comment: $comment,
+                metadata: $checklist ? ['checklist' => $checklist] : [],
             );
 
             // Check if all tasks for current step are done (counted under the instance lock)
@@ -178,30 +188,28 @@ class WorkflowEngine
 
     /**
      * Reject a task.
+     *
+     * @param  array<string, mixed>  $checklist  2.1: optional review checklist (items may be invalid)
      */
     public function reject(
         string $taskId,
         ?string $comment = null,
         ?string $idempotencyKey = null,
         ?string $tenantId = null,
+        array $checklist = [],
     ): ApprovalTask {
         // Service-level authorization: verify actor is the assigned approver
         $this->authorizationService->authorizeTaskAction($taskId);
 
-        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId) {
+        return DB::transaction(function () use ($taskId, $comment, $idempotencyKey, $tenantId, $checklist) {
             [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
             if ($existing) {
                 return $existing;
             }
+            $step = $this->stepOf($task);
+            $checklist = $this->validateActionInput($step, 'reject', $comment, $checklist);
 
-            $task->state = 'rejected';
-            $task->acted_at = now();
-            $task->comment = $comment;
-            if ($idempotencyKey) {
-                $task->idempotency_key = $idempotencyKey;
-                $task->idempotency_expires_at = now()->addHours(24);
-            }
-            $task->save();
+            $this->markTask($task, 'rejected', $comment, $idempotencyKey, $checklist);
 
             $this->auditService->log(
                 instance: $instance,
@@ -210,6 +218,7 @@ class WorkflowEngine
                 statusTo: 'rejected',
                 taskId: $task->id,
                 comment: $comment,
+                metadata: $checklist ? ['checklist' => $checklist] : [],
             );
 
             // Siblings of the rejected step must not stay actionable
@@ -218,8 +227,114 @@ class WorkflowEngine
             // Handle rejection routing
             $this->handleRejection($instance, $task, $tenantId);
 
+            $this->enqueueOutbox($instance, 'approval.rejected', $tenantId, $this->actionPayload($instance, $step, $comment, $checklist));
+
             return $task->fresh();
         });
+    }
+
+    /**
+     * 2.1: return the request to the requester for revision (step option `allow_return`). The instance
+     * becomes `returned`, the approvable's status column gets config `returned_status`, and the
+     * requester continues with resubmit().
+     *
+     * @param  array<string, mixed>  $checklist
+     *
+     * @throws ApprovalActionException APPROVAL_RETURN_NOT_ALLOWED
+     * @throws ValidationException missing reason (reason_required_on_return) or bad checklist
+     */
+    public function returnForRevision(
+        string $taskId,
+        ?string $reason = null,
+        array $checklist = [],
+        ?string $idempotencyKey = null,
+        ?string $tenantId = null,
+    ): ApprovalTask {
+        $this->authorizationService->authorizeTaskAction($taskId);
+
+        return DB::transaction(function () use ($taskId, $reason, $checklist, $idempotencyKey, $tenantId) {
+            [$task, $instance, $existing] = $this->lockForAction($taskId, $idempotencyKey, $tenantId);
+            if ($existing) {
+                return $existing;
+            }
+            $step = $this->stepOf($task);
+            if (! $step->option('allow_return', false)) {
+                throw ApprovalActionException::returnNotAllowed();
+            }
+            $checklist = $this->validateActionInput($step, 'return', $reason, $checklist);
+
+            $this->markTask($task, 'returned', $reason, $idempotencyKey, $checklist);
+            $this->auditService->log(
+                instance: $instance,
+                action: 'returned',
+                statusFrom: $instance->state,
+                statusTo: 'returned',
+                taskId: $task->id,
+                comment: $reason,
+                metadata: $checklist ? ['checklist' => $checklist] : [],
+            );
+            $this->expirePendingTasks($instance);
+            $this->updateInstanceVersion($instance, ['state' => 'returned']);
+            $this->stateDriver?->setStatus($instance->approvable_type, $instance->approvable_id, (string) config('approval-flow.returned_status', 'returned'));
+            $this->enqueueOutbox($instance, 'approval.returned', $tenantId, $this->actionPayload($instance, $step, $reason, $checklist));
+
+            return $task->fresh();
+        });
+    }
+
+    /**
+     * 2.1: the requester resubmits a returned request. It restarts at the returned step, or at the
+     * first step when `resubmit_to` is `first_step`; at most `max_resubmits` times.
+     *
+     * @throws ApprovalActionException APPROVAL_NOT_RETURNED (409), APPROVAL_RESUBMIT_LIMIT (422)
+     */
+    public function resubmit(string $instanceId, ?string $comment = null, ?string $tenantId = null): ApprovalInstance
+    {
+        $this->authorizationService->authorizeResubmit($instanceId);
+
+        return DB::transaction(function () use ($instanceId, $comment, $tenantId) {
+            $instance = ApprovalInstance::where('id', $instanceId)->lockForUpdate()->firstOrFail();
+            if ($instance->state !== 'returned') {
+                throw ApprovalActionException::notReturned();
+            }
+
+            $returnedStep = $instance->currentStep()->with('workflow')->firstOrFail();
+            $max = static::maxResubmits($returnedStep);
+            if (static::resubmitCount($instance->id) >= $max) {
+                throw ApprovalActionException::resubmitLimit($max);
+            }
+            $target = $returnedStep->option('resubmit_to', config('approval-flow.resubmit.restart_at', 'returned_step')) === 'first_step'
+                ? ApprovalWorkflowStep::where('workflow_id', $instance->workflow_id)->orderBy('order')->firstOrFail()
+                : $returnedStep;
+
+            $this->updateInstanceVersion($instance, ['state' => 'pending', 'current_step_id' => $target->id]);
+            $this->auditService->log(
+                instance: $instance,
+                action: 'resubmitted',
+                statusFrom: 'returned',
+                statusTo: 'pending',
+                comment: $comment,
+                metadata: ['step_id' => $target->id],
+            );
+            $tenantId ??= $instance->tenant_id;
+            $this->createTasksForStep($instance, $target, $tenantId);
+            $this->stateDriver?->setStatus($instance->approvable_type, $instance->approvable_id, 'pending_approval');
+            $this->enqueueOutbox($instance, 'approval.resubmitted', $tenantId, $this->actionPayload($instance, $target, $comment, []));
+
+            return $instance->fresh();
+        });
+    }
+
+    /** Resubmits allowed for the request at this step (step/workflow `max_resubmits`, else config `resubmit.max`). */
+    public static function maxResubmits(ApprovalWorkflowStep $step): int
+    {
+        return (int) $step->option('max_resubmits', config('approval-flow.resubmit.max', 5));
+    }
+
+    /** Times the instance was resubmitted (from its append-only log; indexed by instance). */
+    public static function resubmitCount(string $instanceId): int
+    {
+        return ApprovalLog::where('instance_id', $instanceId)->where('action', 'resubmitted')->count();
     }
 
     /**
@@ -235,7 +350,7 @@ class WorkflowEngine
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! $instance->isPending()) {
+            if (! in_array($instance->state, ['pending', 'returned'], true)) {
                 throw new \RuntimeException("Instance {$instanceId} is not pending");
             }
 
@@ -365,14 +480,18 @@ class WorkflowEngine
         }
 
         $resolver = app($resolvers[$resolverKey]);
-        $approvers = $resolver->resolve($step->resolver_params ?? [], $tenantId);
+        $contextAware = $resolver instanceof ContextAwareApproverResolver;
+        $approvers = $contextAware
+            ? $resolver->resolveWithContext($step->resolver_params ?? [], ApprovalContext::for($instance, $step, $tenantId))
+            : $resolver->resolve($step->resolver_params ?? [], $tenantId);
 
         // The requester never gets a task on their own request (unless allow_self_approval)
         $eligible = array_values(array_filter(
             $approvers,
             fn ($a) => ! $this->authorizationService->isSelfApproval($instance, (string) $a['type'], (string) $a['id'])
         ));
-        if ($approvers && ! $eligible) {
+        // 2.0 resolvers returning nobody keep their old (silent) behaviour; context-aware ones are flagged too.
+        if (($approvers || $contextAware) && ! $eligible) {
             $fallback = config('approval-flow.fallback_approver');
             if (is_array($fallback) && isset($fallback['type'], $fallback['id'])
                 && ! $this->authorizationService->isSelfApproval($instance, (string) $fallback['type'], (string) $fallback['id'])) {
@@ -385,7 +504,9 @@ class WorkflowEngine
                     action: 'needs_attention',
                     statusFrom: $instance->state,
                     statusTo: $instance->state,
-                    comment: "No eligible approver for step '{$step->name}': the requester is its only approver",
+                    comment: $approvers
+                        ? "No eligible approver for step '{$step->name}': the requester is its only approver"
+                        : "No approver resolved for step '{$step->name}'",
                 );
                 $this->enqueueOutbox($instance, 'approval.needs_attention', $tenantId);
             }
@@ -647,24 +768,116 @@ class WorkflowEngine
         throw new \RuntimeException("No active workflow found for module '{$module}'");
     }
 
-    protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId): void
+    /** @param  array<string, mixed>  $extra  2.1 action fields (actionPayload()) */
+    protected function enqueueOutbox(ApprovalInstance $instance, string $eventType, ?string $tenantId, array $extra = []): void
     {
-        if (! config('approval-flow.outbox.enabled', true)) {
-            return;
+        ApprovalOutbox::enqueue($eventType, [
+            'instance_id' => $instance->id,
+            'approvable_type' => $instance->approvable_type,
+            'approvable_id' => $instance->approvable_id,
+            'state' => $instance->state,
+            'current_step_id' => $instance->current_step_id,
+        ] + $extra, $tenantId);
+    }
+
+    /**
+     * Payload fields of the 2.1 action events (rejected / returned / resubmitted).
+     *
+     * @param  array<string, array{valid: bool, note?: string}>  $checklist
+     * @return array<string, mixed>
+     */
+    protected function actionPayload(ApprovalInstance $instance, ApprovalWorkflowStep $step, ?string $reason, array $checklist): array
+    {
+        return [
+            'step_id' => $step->id,
+            'step_key' => $step->key(),
+            'actor_type' => $this->identityResolver?->getActorType() ?? 'system',
+            'actor_id' => $this->identityResolver?->getActorId() ?? 'system',
+            'reason' => $reason,
+            'checklist' => $checklist,
+            'requester_type' => $instance->submitted_by_type,
+            'requester_id' => $instance->submitted_by_id,
+        ];
+    }
+
+    /** The task's step with its workflow (for option() fallbacks). */
+    protected function stepOf(ApprovalTask $task): ApprovalWorkflowStep
+    {
+        return ApprovalWorkflowStep::with('workflow')->findOrFail($task->step_id);
+    }
+
+    /** @param  array<string, array{valid: bool, note?: string}>  $checklist */
+    protected function markTask(ApprovalTask $task, string $state, ?string $comment, ?string $idempotencyKey, array $checklist): void
+    {
+        $task->state = $state;
+        $task->acted_at = now();
+        $task->comment = $comment;
+        if ($checklist) {
+            $task->metadata = array_merge($task->metadata ?? [], ['checklist' => $checklist]);
+        }
+        if ($idempotencyKey) {
+            $task->idempotency_key = $idempotencyKey;
+            $task->idempotency_expires_at = now()->addHours(24);
+        }
+        $task->save();
+    }
+
+    /**
+     * 2.1 input rules of a step action: required reason (reason_required_on_reject / _on_return) and
+     * the review checklist ({key: {valid: bool, note?: string}}, only known keys; approve needs every
+     * required item valid). Returns the normalized checklist.
+     *
+     * @param  array<mixed>  $checklist
+     * @return array<string, array{valid: bool, note?: string}>
+     *
+     * @throws ValidationException
+     */
+    protected function validateActionInput(ApprovalWorkflowStep $step, string $action, ?string $reason, array $checklist): array
+    {
+        $errors = [];
+        if ($action !== 'approve' && $step->option("reason_required_on_{$action}", false) && trim((string) $reason) === '') {
+            $errors['reason'] = "A reason is required to {$action} this step.";
         }
 
-        ApprovalOutbox::create([
-            'id' => Str::uuid()->toString(),
-            'tenant_id' => $tenantId,
-            'event_type' => $eventType,
-            'payload' => [
-                'instance_id' => $instance->id,
-                'approvable_type' => $instance->approvable_type,
-                'approvable_id' => $instance->approvable_id,
-                'state' => $instance->state,
-                'current_step_id' => $instance->current_step_id,
-            ],
-            'max_attempts' => config('approval-flow.outbox.max_attempts', 3),
-        ]);
+        $items = [];
+        foreach ($step->checklist() as $item) {
+            $items[$item['key']] = $item;
+        }
+        $normalized = [];
+        foreach ($checklist as $key => $entry) {
+            $key = (string) $key;
+            if (! isset($items[$key])) {
+                $errors["checklist.{$key}"] = "Unknown checklist item '{$key}'.";
+
+                continue;
+            }
+            if (! is_array($entry) || ! array_key_exists('valid', $entry) || ! is_bool($entry['valid'])) {
+                $errors["checklist.{$key}.valid"] = "Checklist item '{$key}' needs valid: true or false.";
+
+                continue;
+            }
+            $note = $entry['note'] ?? null;
+            if ($note !== null && (! is_string($note) || mb_strlen($note) > 1000)) {
+                $errors["checklist.{$key}.note"] = "The note of checklist item '{$key}' must be text of at most 1000 characters.";
+
+                continue;
+            }
+            $normalized[$key] = ['valid' => $entry['valid']] + ($note !== null ? ['note' => $note] : []);
+        }
+
+        if ($action === 'approve') {
+            foreach ($items as $key => $item) {
+                if ($item['required'] && ! isset($errors["checklist.{$key}"]) && ! isset($errors["checklist.{$key}.valid"])
+                    && ($normalized[$key]['valid'] ?? false) !== true) {
+                    $errors["checklist.{$key}"] = "Checklist item '{$item['label']}' must be valid to approve.";
+                }
+            }
+        }
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $normalized;
     }
 }

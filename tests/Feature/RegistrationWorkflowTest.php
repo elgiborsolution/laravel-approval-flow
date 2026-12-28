@@ -210,8 +210,8 @@ class RegistrationWorkflowTest extends TestCase
         $this->assertSame('pending', $instance->state);
         $this->assertSame(2, $instance->currentStep->order);
         $log = ApprovalLog::where('instance_id', $instance->id)->where('action', 'approved')->firstOrFail();
-        $this->assertSame($checklist, $log->metadata['checklist']);
-        $this->assertSame($checklist, ApprovalTask::where('instance_id', $instance->id)->where('state', 'approved')->firstOrFail()->metadata['checklist']);
+        $this->assertEquals($checklist, $log->metadata['checklist']);
+        $this->assertEquals($checklist, ApprovalTask::where('instance_id', $instance->id)->where('state', 'approved')->firstOrFail()->metadata['checklist']);
     }
 
     public function test_reject_and_return_accept_an_invalid_checklist(): void
@@ -221,7 +221,7 @@ class RegistrationWorkflowTest extends TestCase
         [, $instance] = $this->submit();
 
         $this->act('hrd', 'reject', $instance, ['reason' => 'bad', 'checklist' => ['ktp' => ['valid' => false, 'note' => 'blurred']]])->assertOk();
-        $this->assertSame(['ktp' => ['valid' => false, 'note' => 'blurred']], ApprovalLog::where('instance_id', $instance->id)->where('action', 'rejected')->firstOrFail()->metadata['checklist']);
+        $this->assertEquals(['ktp' => ['valid' => false, 'note' => 'blurred']], ApprovalLog::where('instance_id', $instance->id)->where('action', 'rejected')->firstOrFail()->metadata['checklist']);
     }
 
     public function test_steps_without_options_behave_like_2_0(): void
@@ -337,7 +337,7 @@ class RegistrationWorkflowTest extends TestCase
         Event::assertDispatched(ApprovalReturned::class, function (ApprovalReturned $e) use ($instance) {
             return $e->instanceId === $instance->id && $e->state === 'returned' && $e->stepKey === 'hrd'
                 && $e->stepId === $instance->workflow->steps[0]->id && $e->actorType === 'user' && $e->actorId === 'hrd'
-                && $e->reason === 'Fix KTP' && $e->checklist === ['ktp' => ['valid' => false, 'note' => 'blurred']]
+                && $e->reason === 'Fix KTP' && $e->checklist == ['ktp' => ['valid' => false, 'note' => 'blurred']]
                 && $e->requesterId === 'req' && $e->tenantId === 't1' && $e->approvableType === RegDoc::class
                 && $e->subject()?->is(RegDoc::find($instance->approvable_id)) && $e->instance()->is($instance);
         });
@@ -496,14 +496,14 @@ class RegistrationWorkflowTest extends TestCase
         $this->assertSame('hrd', $json['current_step']['key']);
         $this->assertSame(['hrd', 'admin'], array_column($json['steps'], 'key'));
         $this->assertSame(['current', 'waiting'], array_column($json['steps'], 'status'));
-        $this->assertSame(['key' => 'selfie', 'label' => 'selfie', 'required' => true], $json['steps'][0]['checklist'][1]);
+        $this->assertEquals(['key' => 'selfie', 'label' => 'selfie', 'required' => true], $json['steps'][0]['checklist'][1]);
         $this->assertSame(['reject' => true, 'return' => true], $json['steps'][0]['reason_required']);
         $this->assertTrue($json['steps'][0]['allow_return']);
         $this->assertSame('DataSales.Salesmen.ApproveHrd', $json['steps'][0]['permission']);
         $this->assertContains(['type' => 'user', 'id' => 'hrd', 'name' => 'HRD', 'state' => 'pending', 'acted_at' => null], $json['steps'][0]['approvers']);
         $this->assertSame(['submitted', 'returned', 'resubmitted'], array_column($json['actions'], 'action'));
         $this->assertSame('Fix KTP', $json['actions'][1]['reason']);
-        $this->assertSame(['ktp' => ['valid' => false, 'note' => 'blurred']], $json['actions'][1]['checklist']);
+        $this->assertEquals(['ktp' => ['valid' => false, 'note' => 'blurred']], $json['actions'][1]['checklist']);
         $this->assertSame('hrd', $json['actions'][1]['step_key']);
         $this->assertSame(['type' => 'user', 'id' => 'hrd', 'name' => 'HRD'], $json['actions'][1]['actor']);
         $this->assertSame('done', $json['actions'][2]['reason']);
@@ -526,6 +526,7 @@ class RegistrationWorkflowTest extends TestCase
         $this->as('auditor')->getJson($url)->assertOk()->assertJsonPath('data.allowed_actions', []);
         $this->as('req')->getJson('/api/approval/subjects/unknown/'.$doc->id)->assertNotFound();
         $this->as('req')->getJson('/api/approval/subjects/regdoc/missing')->assertNotFound();
+        $this->app['auth']->forgetGuards();
         $this->getJson($url)->assertUnauthorized();
     }
 

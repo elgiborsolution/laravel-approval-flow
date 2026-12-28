@@ -2,6 +2,9 @@
 
 namespace ESolution\ApprovalFlow\Services;
 
+use ESolution\ApprovalFlow\ApprovalContext;
+use ESolution\ApprovalFlow\ApprovalFlow;
+use ESolution\ApprovalFlow\Contracts\ContextAwareApproverResolver;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Exceptions\UnauthorizedActionException;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
@@ -60,11 +63,52 @@ class AuthorizationService
         }
 
         // Actor assignment check
-        if ($task->assignee_type === $actor['type'] && $task->assignee_id === $actor['id']) {
+        if ($task->assignee_type !== $actor['type'] || $task->assignee_id !== $actor['id']) {
+            throw new UnauthorizedActionException('You are not authorized to act on this task.');
+        }
+
+        // 2.1 per-step permission, on top of the assignment
+        $step = ApprovalWorkflowStep::find($task->step_id);
+        if ($step && ! $this->hasStepPermission($step)) {
+            throw new UnauthorizedActionException('You do not have the permission required for this approval step.');
+        }
+    }
+
+    /**
+     * True when the step has no `permission` option or the current user holds it (Gate). A malformed
+     * (non 3-segment) permission never passes.
+     */
+    public function hasStepPermission(ApprovalWorkflowStep $step): bool
+    {
+        $permission = $step->permission();
+        if ($permission === null) {
+            return true;
+        }
+
+        return (bool) preg_match(ApprovalFlow::PERMISSION_PATTERN, $permission) && Gate::allows($permission);
+    }
+
+    /**
+     * 2.1: only the requester resubmits a returned request (tenant boundary applies).
+     *
+     * @throws UnauthorizedActionException
+     */
+    public function authorizeResubmit(string $instanceId): void
+    {
+        if (! $this->isEnforcementEnabled()) {
             return;
         }
 
-        throw new UnauthorizedActionException('You are not authorized to act on this task.');
+        $instance = ApprovalInstance::where('id', $instanceId)->first();
+        if (! $instance) {
+            throw new UnauthorizedActionException("Instance {$instanceId} not found.");
+        }
+        $this->enforceTenantBoundary($instance->tenant_id);
+
+        $actor = $this->resolveActor();
+        if ($instance->submitted_by_type !== $actor['type'] || (string) $instance->submitted_by_id !== $actor['id']) {
+            throw new UnauthorizedActionException('Only the requester can resubmit this request.');
+        }
     }
 
     /**
@@ -116,7 +160,12 @@ class AuthorizationService
             ->get();
         foreach ($later as $step) {
             $resolverClass = $resolvers[$step->resolver_key] ?? null;
-            $approvers = $resolverClass ? app($resolverClass)->resolve($step->resolver_params ?? [], $instance->tenant_id) : [];
+            $resolver = $resolverClass ? app($resolverClass) : null;
+            $approvers = match (true) {
+                $resolver instanceof ContextAwareApproverResolver => $resolver->resolveWithContext($step->resolver_params ?? [], ApprovalContext::for($instance, $step)),
+                $resolver !== null => $resolver->resolve($step->resolver_params ?? [], $instance->tenant_id),
+                default => [],
+            };
             $steps[] = [$step, $approvers];
         }
 
@@ -125,7 +174,7 @@ class AuthorizationService
             $mine = array_filter($approvers, $isActor);
             $others = array_filter($approvers, fn ($a) => ! $isActor($a));
 
-            if (! $mine || ($step->approval_type === 'all' && $others)) {
+            if (! $mine || ($step->approval_type === 'all' && $others) || ! $this->hasStepPermission($step)) {
                 throw new UnauthorizedActionException('Instant approval requires approver authority on every remaining step.');
             }
         }

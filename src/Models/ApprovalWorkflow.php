@@ -2,7 +2,9 @@
 
 namespace ESolution\ApprovalFlow\Models;
 
+use Carbon\Carbon;
 use ESolution\ApprovalFlow\Traits\HasGeneratedColumns;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -19,8 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $rejection_step_id
  * @property string $tenant_key
  * @property array<string, mixed>|null $options 2.1 workflow defaults for step options (see ApprovalWorkflowStep::option())
- * @property \Carbon\Carbon|null $created_at
- * @property \Carbon\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 class ApprovalWorkflow extends Model
 {
@@ -71,7 +73,7 @@ class ApprovalWorkflow extends Model
         return $this->hasMany(ApprovalInstance::class, 'workflow_id');
     }
 
-    public function scopeActive(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', 'active');
     }

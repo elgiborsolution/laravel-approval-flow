@@ -8,7 +8,6 @@ use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
 use ESolution\ApprovalFlow\Models\ApprovalOutbox;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class InstantApprovalService
 {
@@ -111,21 +110,13 @@ class InstantApprovalService
 
             $this->stateDriver?->setStatus($instance->approvable_type, $instance->approvable_id, 'approved');
 
-            if (config('approval-flow.outbox.enabled', true)) {
-                ApprovalOutbox::create([
-                    'id' => Str::uuid()->toString(),
-                    'tenant_id' => $tenantId ?? $instance->tenant_id,
-                    'event_type' => 'approval.completed',
-                    'payload' => [
-                        'instance_id' => $instance->id,
-                        'approvable_type' => $instance->approvable_type,
-                        'approvable_id' => $instance->approvable_id,
-                        'state' => 'approved',
-                        'current_step_id' => null,
-                    ],
-                    'max_attempts' => config('approval-flow.outbox.max_attempts', 3),
-                ]);
-            }
+            ApprovalOutbox::enqueue('approval.completed', [
+                'instance_id' => $instance->id,
+                'approvable_type' => $instance->approvable_type,
+                'approvable_id' => $instance->approvable_id,
+                'state' => 'approved',
+                'current_step_id' => null,
+            ], $tenantId ?? $instance->tenant_id);
 
             return $instance->fresh();
         });

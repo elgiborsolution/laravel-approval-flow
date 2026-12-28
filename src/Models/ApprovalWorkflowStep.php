@@ -2,6 +2,7 @@
 
 namespace ESolution\ApprovalFlow\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,9 +19,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $approval_type
  * @property bool $can_delegate
  * @property array<string, mixed>|null $options 2.1 step options: key, label, permission, checklist, allow_return,
- *           reason_required_on_reject, reason_required_on_return, resubmit_to, max_resubmits
- * @property \Carbon\Carbon|null $created_at
- * @property \Carbon\Carbon|null $updated_at
+ *                                              reason_required_on_reject, reason_required_on_return, resubmit_to, max_resubmits
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 class ApprovalWorkflowStep extends Model
 {

@@ -4,6 +4,7 @@ namespace ESolution\ApprovalFlow\Http\Controllers;
 
 use Dedoc\Scramble\Attributes\QueryParameter;
 use ElgiborSolution\Support\Http\ApiResponse;
+use ESolution\ApprovalFlow\ApprovalFlow;
 use ESolution\ApprovalFlow\Contracts\IdentityResolver;
 use ESolution\ApprovalFlow\Models\ApprovalAuditCheckpoint;
 use ESolution\ApprovalFlow\Models\ApprovalInstance;
@@ -120,6 +121,21 @@ class ApprovalAdminController extends Controller
             'steps.*.resolver_params' => 'nullable|array',
             'steps.*.approval_type' => 'nullable|in:any,all',
             'steps.*.can_delegate' => 'nullable|boolean',
+            'options' => 'nullable|array',
+            'steps.*.options' => 'nullable|array',
+            'steps.*.options.key' => 'nullable|string|max:64|distinct',
+            'steps.*.options.label' => 'nullable|string|max:255',
+            'steps.*.options.permission' => ['nullable', 'string', 'max:191', 'regex:'.ApprovalFlow::PERMISSION_PATTERN],
+            'steps.*.options.checklist' => 'nullable|array|max:100',
+            'steps.*.options.checklist.*' => [function (string $attribute, mixed $value, \Closure $fail) {
+                $key = is_array($value) ? ($value['key'] ?? null) : $value;
+                if (! is_string($key) || ! preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $key)
+                    || (is_array($value) && (! is_string($value['label'] ?? '') || ! is_bool($value['required'] ?? true)))) {
+                    $fail('Each checklist item is a key string or {key, label?, required?: bool}.');
+                }
+            }],
+            ...self::sharedOptionRules('options'),
+            ...self::sharedOptionRules('steps.*.options'),
         ]);
 
         $tenantId = $this->tenantId();
@@ -133,6 +149,7 @@ class ApprovalAdminController extends Controller
             'status' => 'draft',
             'rejection_target' => $request->input('rejection_target', 'draft'),
             'rejection_step_id' => $request->input('rejection_step_id'),
+            'options' => self::onlyOptions($request->input('options'), false),
         ]);
 
         foreach ($request->input('steps') as $order => $stepData) {
@@ -145,6 +162,7 @@ class ApprovalAdminController extends Controller
                 'resolver_params' => $stepData['resolver_params'] ?? null,
                 'approval_type' => $stepData['approval_type'] ?? 'any',
                 'can_delegate' => $stepData['can_delegate'] ?? true,
+                'options' => self::onlyOptions($stepData['options'] ?? null, true),
             ]);
         }
 
@@ -313,5 +331,33 @@ class ApprovalAdminController extends Controller
             ->paginate(20);
 
         return ApiResponse::enabled() ? ApiResponse::paginated($checkpoints) : response()->json($checkpoints);
+    }
+
+    /** 2.1 options valid on a workflow (defaults) and on a step. */
+    private const SHARED_OPTIONS = ['allow_return', 'reason_required_on_reject', 'reason_required_on_return', 'resubmit_to', 'max_resubmits'];
+
+    /** @return array<string, string> */
+    private static function sharedOptionRules(string $prefix): array
+    {
+        return [
+            "{$prefix}.allow_return" => 'nullable|boolean',
+            "{$prefix}.reason_required_on_reject" => 'nullable|boolean',
+            "{$prefix}.reason_required_on_return" => 'nullable|boolean',
+            "{$prefix}.resubmit_to" => 'nullable|in:returned_step,first_step',
+            "{$prefix}.max_resubmits" => 'nullable|integer|min:0|max:100',
+        ];
+    }
+
+    /**
+     * Known option keys only (unknown keys are dropped), null when none.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function onlyOptions(mixed $options, bool $step): ?array
+    {
+        $keys = $step ? [...self::SHARED_OPTIONS, 'key', 'label', 'permission', 'checklist'] : self::SHARED_OPTIONS;
+        $kept = is_array($options) ? array_filter(array_intersect_key($options, array_flip($keys)), fn ($v) => $v !== null) : [];
+
+        return $kept ?: null;
     }
 }
