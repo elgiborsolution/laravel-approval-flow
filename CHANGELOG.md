@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
+## [2.1.1] - Unreleased
+
+### Fixed
+- Migrations failed on MySQL and PostgreSQL when the database connection has a table prefix (for example `es_`):
+  the append-only triggers/rules/policies on the logs table (000007, 000015) and the single-active-version
+  triggers/indexes on rules and workflows (000002, 000003) referenced the table without the connection prefix.
+  Trigger, function and index names now carry the connection prefix too. The outbox `SKIP LOCKED` claim query
+  had the same problem. No action needed for apps without a connection prefix.
+
 ## [2.1.0] - Unreleased
 
 Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the behaviour changes below.

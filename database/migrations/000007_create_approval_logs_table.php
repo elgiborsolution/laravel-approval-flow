@@ -63,24 +63,25 @@ return new class extends Migration
             $table->index(['approvable_type', 'approvable_id']);
         });
 
-        // Apply DB-specific append-only enforcement
-        $this->applyAppendOnlyEnforcement($prefix);
+        // Apply DB-specific append-only enforcement; raw SQL needs the connection's table prefix
+        $this->applyAppendOnlyEnforcement(Schema::getConnection()->getTablePrefix().$prefix);
     }
 
     public function down(): void
     {
         $prefix = config('approval-flow.table_prefix', 'approval_');
         $driver = Schema::getConnection()->getDriverName();
+        $raw = Schema::getConnection()->getTablePrefix().$prefix; // raw SQL below needs the connection's table prefix
 
         if ($driver === 'mysql') {
-            DB::unprepared("DROP TRIGGER IF EXISTS {$prefix}logs_no_update");
-            DB::unprepared("DROP TRIGGER IF EXISTS {$prefix}logs_no_delete");
+            DB::unprepared("DROP TRIGGER IF EXISTS {$raw}logs_no_update");
+            DB::unprepared("DROP TRIGGER IF EXISTS {$raw}logs_no_delete");
         }
 
         if ($driver === 'pgsql') {
-            DB::unprepared("DROP TRIGGER IF EXISTS {$prefix}logs_immutable ON {$prefix}logs");
-            DB::unprepared("DROP FUNCTION IF EXISTS {$prefix}logs_immutable_check()");
-            DB::unprepared("DROP RULE IF EXISTS {$prefix}logs_no_delete ON {$prefix}logs");
+            DB::unprepared("DROP TRIGGER IF EXISTS {$raw}logs_immutable ON {$raw}logs");
+            DB::unprepared("DROP FUNCTION IF EXISTS {$raw}logs_immutable_check()");
+            DB::unprepared("DROP RULE IF EXISTS {$raw}logs_no_delete ON {$raw}logs");
         }
 
         Schema::dropIfExists($prefix.'logs');

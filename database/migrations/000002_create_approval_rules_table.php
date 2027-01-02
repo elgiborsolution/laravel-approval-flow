@@ -50,6 +50,7 @@ return new class extends Migration
 
         // Enforce single active version at DB level
         $driver = Schema::getConnection()->getDriverName();
+        $prefix = Schema::getConnection()->getTablePrefix().$prefix; // raw SQL below needs the connection's table prefix
 
         if ($driver === 'pgsql') {
             DB::unprepared("

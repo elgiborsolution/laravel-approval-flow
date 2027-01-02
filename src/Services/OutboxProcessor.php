@@ -85,7 +85,7 @@ class OutboxProcessor
         if (in_array($driver, ['mysql', 'pgsql'])) {
             // Use raw SKIP LOCKED for true parallel worker safety
             return DB::transaction(function () use ($batchSize, $workerId, $leaseSeconds) {
-                $table = (new ApprovalOutbox)->getTable();
+                $table = DB::getTablePrefix().(new ApprovalOutbox)->getTable(); // raw SQL needs the connection's table prefix
                 $now = now();
                 $leaseExpiry = now()->addSeconds($leaseSeconds);
 
