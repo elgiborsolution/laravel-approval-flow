@@ -44,7 +44,7 @@ class RetentionService
                     app()->instance('approval.retention_active', true);
 
                     $driver = DB::connection()->getDriverName();
-                    if ($driver === 'mysql') {
+                    if (in_array($driver, ['mysql', 'mariadb'], true)) {
                         DB::unprepared('SET @approval_retention_active = 1');
                     }
                     if ($driver === 'pgsql') {
@@ -56,7 +56,7 @@ class RetentionService
                 } finally {
                     app()->instance('approval.retention_active', false);
 
-                    if ($driver === 'mysql') {
+                    if (in_array($driver, ['mysql', 'mariadb'], true)) {
                         DB::unprepared('SET @approval_retention_active = 0');
                     }
                 }

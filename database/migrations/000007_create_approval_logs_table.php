@@ -73,7 +73,7 @@ return new class extends Migration
         $driver = Schema::getConnection()->getDriverName();
         $raw = Schema::getConnection()->getTablePrefix().$prefix; // raw SQL below needs the connection's table prefix
 
-        if ($driver === 'mysql') {
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
             DB::unprepared("DROP TRIGGER IF EXISTS {$raw}logs_no_update");
             DB::unprepared("DROP TRIGGER IF EXISTS {$raw}logs_no_delete");
         }
@@ -92,7 +92,7 @@ return new class extends Migration
         $driver = Schema::getConnection()->getDriverName();
 
         match ($driver) {
-            'mysql' => $this->applyMySqlTriggers($prefix),
+            'mysql', 'mariadb' => $this->applyMySqlTriggers($prefix),
             'pgsql' => $this->applyPostgreSqlEnforcement($prefix),
             default => null, // SQLite + others: app-layer only (non-compliance mode)
         };

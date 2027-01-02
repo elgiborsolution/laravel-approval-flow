@@ -23,8 +23,8 @@ class ApprovalConcurrencyTest extends TestCase
 {
     protected function setUp(): void
     {
-        if (! in_array(getenv('TEST_DB_DRIVER'), ['mysql', 'pgsql'], true)) {
-            $this->markTestSkipped('Needs TEST_DB_DRIVER=mysql|pgsql (separate connections per process).');
+        if (! in_array(getenv('TEST_DB_DRIVER'), ['mysql', 'mariadb', 'pgsql'], true)) {
+            $this->markTestSkipped('Needs TEST_DB_DRIVER=mysql|mariadb|pgsql (separate connections per process).');
         }
         parent::setUp();
     }

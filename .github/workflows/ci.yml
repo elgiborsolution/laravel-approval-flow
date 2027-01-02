@@ -54,6 +54,7 @@ jobs:
       matrix:
         include:
           - { db: mysql, port: 3306, user: root }
+          - { db: mariadb, port: 3307, user: root }
           - { db: pgsql, port: 5432, user: postgres }
     services:
       mysql:
@@ -63,6 +64,13 @@ jobs:
           MYSQL_DATABASE: app
         ports: ['3306:3306']
         options: --health-cmd="mysqladmin ping -psecret" --health-interval=5s --health-timeout=5s --health-retries=20
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: secret
+          MARIADB_DATABASE: app
+        ports: ['3307:3306']
+        options: --health-cmd="mariadb-admin ping -psecret" --health-interval=5s --health-timeout=5s --health-retries=20
       postgres:
         image: postgres:16-alpine
         env:

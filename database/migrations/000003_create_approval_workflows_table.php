@@ -48,7 +48,7 @@ return new class extends Migration
                 ON {$prefix}workflows (tenant_key, slug)
                 WHERE status = 'active'
             ");
-        } elseif ($driver === 'mysql') {
+        } elseif (in_array($driver, ['mysql', 'mariadb'], true)) {
             // MySQL: BEFORE INSERT/UPDATE trigger to enforce single-active invariant
             DB::unprepared("
                 CREATE TRIGGER {$prefix}workflows_single_active_insert

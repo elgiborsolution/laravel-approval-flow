@@ -58,7 +58,7 @@ return new class extends Migration
                 ON {$prefix}rules (tenant_key, module_key, slug)
                 WHERE status = 'active'
             ");
-        } elseif ($driver === 'mysql') {
+        } elseif (in_array($driver, ['mysql', 'mariadb'], true)) {
             DB::unprepared("
                 CREATE TRIGGER {$prefix}rules_single_active_insert
                 BEFORE INSERT ON {$prefix}rules

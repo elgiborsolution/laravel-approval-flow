@@ -3,6 +3,7 @@
 namespace ESolution\ApprovalFlow\Tests\Feature;
 
 use ESolution\ApprovalFlow\Tests\TestCase;
+use Illuminate\Database\MariaDbConnection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,7 +21,7 @@ class MigrationTablePrefixTest extends TestCase
 
     public static function drivers(): array
     {
-        return ['mysql' => ['mysql'], 'pgsql' => ['pgsql']];
+        return ['mysql' => ['mysql'], 'mariadb' => ['mariadb'], 'pgsql' => ['pgsql']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('drivers')]
@@ -31,6 +32,16 @@ class MigrationTablePrefixTest extends TestCase
             'database.connections.prefixed' => ['prefix' => 'es_', 'host' => '127.0.0.1', 'database' => 'unused']
                 + config("database.connections.{$driver}"),
         ]);
+
+        if ($driver === 'mariadb') { // its schema grammar asks the server version; pretend() has no server
+            DB::extend('prefixed', fn (array $config) => new class(fn () => null, $config['database'], $config['prefix'], $config) extends MariaDbConnection
+            {
+                public function getServerVersion(): string
+                {
+                    return '10.11.0';
+                }
+            });
+        }
 
         $sql = $this->pretendMigrations(fn ($m) => $m->up())->merge($this->pretendMigrations(fn ($m) => $m->down()));
         $raw = $sql->filter(fn ($q) => preg_match('/\b(TRIGGER|FUNCTION|RULE|POLICY|UNIQUE INDEX|ROW LEVEL)\b/', $q));

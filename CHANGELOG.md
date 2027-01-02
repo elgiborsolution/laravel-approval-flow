@@ -9,9 +9,21 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   the append-only triggers/rules/policies on the logs table (000007, 000015) and the single-active-version
   triggers/indexes on rules and workflows (000002, 000003) referenced the table without the connection prefix.
   Trigger, function and index names now carry the connection prefix too. The outbox `SKIP LOCKED` claim query
-  had the same problem. No action needed for apps without a connection prefix.
+  had the same problem and now takes the prefix from the outbox model's connection. No action needed for apps
+  without a connection prefix.
+- Connections using Laravel's `mariadb` driver were treated like SQLite: migrations skipped the append-only and
+  single-active-version triggers, the outbox claimed rows without `SKIP LOCKED`, and the audit anchoring /
+  retention services did not set their MySQL session flags. `mariadb` is now handled like `mysql` everywhere.
+  Databases already migrated with the `mariadb` driver do not get the triggers retroactively (migrations do not
+  re-run); fresh migrations do.
 
-## [2.1.0] - Unreleased
+### Upgrading
+- If you tried 2.1.0 on a `mysql` connection with a table prefix, migration 000002 failed after creating its table
+  and was never recorded, so a leftover `<connection prefix><table_prefix>rules` table (for example
+  `es_approval_rules`) blocks the re-run with "table already exists". Drop that table (it holds no data), then run
+  `php artisan migrate`. PostgreSQL rolled the failed migration back, so nothing is left over there.
+
+## [2.1.0] - 2026-12-28
 
 Run `php artisan migrate`. See [UPGRADE.md](UPGRADE.md#from-20-to-21) for the behaviour changes below.
 
