@@ -82,10 +82,11 @@ class OutboxProcessor
     {
         $driver = DB::connection()->getDriverName();
 
-        if (in_array($driver, ['mysql', 'pgsql'])) {
+        if (in_array($driver, ['mysql', 'mariadb', 'pgsql'], true)) {
             // Use raw SKIP LOCKED for true parallel worker safety
             return DB::transaction(function () use ($batchSize, $workerId, $leaseSeconds) {
-                $table = (new ApprovalOutbox)->getTable();
+                $model = new ApprovalOutbox;
+                $table = $model->getConnection()->getTablePrefix().$model->getTable(); // raw SQL needs the connection's table prefix
                 $now = now();
                 $leaseExpiry = now()->addSeconds($leaseSeconds);
 

@@ -8,8 +8,8 @@ use ESolution\ApprovalFlow\Services\WorkflowEngine;
 use ESolution\ApprovalFlow\Tests\Support\ListResolver;
 use ESolution\ApprovalFlow\Tests\TestCase;
 
-if (! in_array(getenv('TEST_DB_DRIVER'), ['mysql', 'pgsql'], true)) {
-    throw new RuntimeException('Worker requires TEST_DB_DRIVER=mysql|pgsql.');
+if (! in_array(getenv('TEST_DB_DRIVER'), ['mysql', 'mariadb', 'pgsql'], true)) {
+    throw new RuntimeException('Worker requires TEST_DB_DRIVER=mysql|mariadb|pgsql.');
 }
 
 final class ApproveWorker extends TestCase

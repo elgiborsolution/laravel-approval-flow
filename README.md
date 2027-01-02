@@ -96,7 +96,7 @@ Build multi-step, multi-tenant approval processes with conditional routing, SLA 
 - **PHP** ≥ 8.3
 - **Laravel** 12.x or 13.x
 - **elgibor-solution/laravel-support** ^1.1 (installed with the package: routes, response envelope, tenancy)
-- **Database** MySQL 8+ (for generated columns) or PostgreSQL 14+
+- **Database** MySQL 8+ or MariaDB 10.11+ (for generated columns), or PostgreSQL 14+
 
 ---
 
@@ -1490,7 +1490,7 @@ $fake->assertReturned($salesman, fn (ApprovalReturned $e) => $e->reason === 'KTP
 // assertNeedsAttention, assertNotDispatched, assertNothingDispatched, dispatched(), instanceFor()
 ```
 
-The package's own suite also runs on MySQL 8.4 and PostgreSQL 16 (`TEST_DB_DRIVER=mysql|pgsql` + `DB_*`), including
+The package's own suite also runs on MySQL 8.4, MariaDB 10.11 and PostgreSQL 16 (`TEST_DB_DRIVER=mysql|mariadb|pgsql` + `DB_*`), including
 `tests/Concurrency` (8 approver processes on one step: an `any` step advances once, an `all` step completes once).
 
 Format code:

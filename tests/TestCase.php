@@ -33,7 +33,7 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('database.connections.testing', [
             'driver' => 'sqlite',
             'database' => ':memory:',
-            'prefix' => '',
+            'prefix' => env('TEST_DB_PREFIX', ''), // CI sets one so raw SQL must honour the connection prefix
         ]);
 
         // Optional real-DB run: TEST_DB_DRIVER=pgsql|mysql plus DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD
@@ -41,7 +41,8 @@ abstract class TestCase extends OrchestraTestCase
             $app['config']->set('database.connections.testing', array_merge(
                 $app['config']->get("database.connections.{$driver}"),
                 ['host' => env('DB_HOST'), 'port' => env('DB_PORT'), 'database' => env('DB_DATABASE'),
-                    'username' => env('DB_USERNAME'), 'password' => env('DB_PASSWORD')]
+                    'username' => env('DB_USERNAME'), 'password' => env('DB_PASSWORD'),
+                    'prefix' => env('TEST_DB_PREFIX', '')]
             ));
         }
 

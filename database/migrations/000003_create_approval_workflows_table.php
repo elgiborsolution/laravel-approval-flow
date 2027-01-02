@@ -39,6 +39,7 @@ return new class extends Migration
 
         // Enforce single active version at DB level
         $driver = Schema::getConnection()->getDriverName();
+        $prefix = Schema::getConnection()->getTablePrefix().$prefix; // raw SQL below needs the connection's table prefix
 
         if ($driver === 'pgsql') {
             // PostgreSQL: partial unique index (most elegant)
@@ -47,7 +48,7 @@ return new class extends Migration
                 ON {$prefix}workflows (tenant_key, slug)
                 WHERE status = 'active'
             ");
-        } elseif ($driver === 'mysql') {
+        } elseif (in_array($driver, ['mysql', 'mariadb'], true)) {
             // MySQL: BEFORE INSERT/UPDATE trigger to enforce single-active invariant
             DB::unprepared("
                 CREATE TRIGGER {$prefix}workflows_single_active_insert

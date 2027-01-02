@@ -17,7 +17,8 @@ return new class extends Migration
             return;
         }
 
-        $table = config('approval-flow.table_prefix', 'approval_').'logs';
+        // raw SQL below needs the connection's table prefix (same name as 000007 created)
+        $table = Schema::getConnection()->getTablePrefix().config('approval-flow.table_prefix', 'approval_').'logs';
 
         DB::unprepared("
             CREATE OR REPLACE FUNCTION {$table}_immutable_check() RETURNS TRIGGER AS \$\$

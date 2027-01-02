@@ -263,7 +263,7 @@ class AuditService
 
             // Set DB session variable for trigger/RLS bypass
             $driver = DB::connection()->getDriverName();
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 DB::unprepared('SET @approval_anchoring_active = 1');
             } elseif ($driver === 'pgsql') {
                 DB::unprepared("SET LOCAL approval.anchoring_active = 'true'");
@@ -274,7 +274,7 @@ class AuditService
             app()->instance('approval.anchoring_active', false);
 
             $driver = DB::connection()->getDriverName();
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 DB::unprepared('SET @approval_anchoring_active = 0');
             }
             // PG SET LOCAL auto-resets at end of transaction
@@ -290,7 +290,7 @@ class AuditService
             app()->instance('approval.anchoring_active', true);
 
             $driver = DB::connection()->getDriverName();
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 DB::unprepared('SET @approval_anchoring_active = 1');
             } elseif ($driver === 'pgsql') {
                 DB::unprepared("SET LOCAL approval.anchoring_active = 'true'");
@@ -301,7 +301,7 @@ class AuditService
             app()->instance('approval.anchoring_active', false);
 
             $driver = DB::connection()->getDriverName();
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 DB::unprepared('SET @approval_anchoring_active = 0');
             }
             // PG SET LOCAL auto-resets at end of transaction
